@@ -26,7 +26,7 @@ INCLUDE = re.compile(
     r"construction manage|project manage|capital project|traffic|transportation|"
     r"stormwater|storm water|wastewater|water (utility|resource|quality|system)|"
     r"utilit(y|ies)|street|road|fleet|facilit|maintenance (superintendent|supervisor|manager)|"
-    r"gis|cad |drafter|planner|plans examiner|code enforcement|environmental|"
+    r"\bgis\b|cad |drafter|planner|plans examiner|code enforcement|environmental|"
     r"right[- ]of[- ]way|asset manage|cip\b|program manager|superintendent", re.I)
 # Construction-trade / field-labor titles to drop unless inspection/CM
 TRADE = re.compile(
@@ -69,6 +69,7 @@ def parse(page_html, slug, name):
         ul = re.search(r'<ul class="list-meta">(.*?)</ul>', body, re.S)
         meta = re.findall(r"<li[^>]*>(.*?)</li>", ul.group(1) if ul else "", re.S)
         meta = [clean(x) for x in meta if clean(x)]
+        location = meta[0] if meta and "$" not in meta[0] and ":" not in meta[0] else ""
         salary = next((x for x in meta if "$" in x), "")
         cat = next((x[9:].strip() for x in meta if x.startswith("Category:")), "")
         dept = next((x[11:].strip() for x in meta if x.startswith("Department:")), "")
@@ -79,7 +80,7 @@ def parse(page_html, slug, name):
             "title": clean(a.group(2)),
             "url": BASE + a.group(1),
             "salary": salary.replace(" - ", " – "),
-            "category": cat, "department": dept,
+            "category": cat, "department": dept, "location": location,
             "closes": clean(ends.group(1)) if ends else "Open until filled",
             "posted": clean(posted.group(1)) if posted else "",
         })
@@ -136,7 +137,11 @@ def collect_tmwa():
     return out
 
 
-FAR = re.compile(r"las vegas|henderson|elko|ely|tonopah|winnemucca|pahrump|laughlin|mesquite|battle mountain", re.I)
+# Outside Northern Nevada; checked against the title and the posting's location.
+FAR = re.compile(
+    r"\b(las vegas|henderson|boulder city|indian springs|southern nevada|pahrump|laughlin|mesquite|"
+    r"searchlight|beatty|tonopah|panaca|pioche|caliente|elko|carlin|wells|jackpot|ely|eureka|"
+    r"winnemucca|orovada|battle mountain)\b", re.I)
 
 
 def collect_fernley():
@@ -233,7 +238,7 @@ CHECK_DIRECTLY = {
 def wanted(j):
     if j.get("manual"):
         return True
-    if FAR.search(j["title"]):
+    if FAR.search(j["title"] + " " + j.get("location", "")):
         return False
     text = " ".join([j["title"], j["category"], j["department"]])
     if EXCLUDE.search(text):

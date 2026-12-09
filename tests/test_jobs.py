@@ -24,6 +24,7 @@ class FilterTests(unittest.TestCase):
         job("ENGINEERING TECHNICIAN 4", "DEPARTMENT OF TRANSPORTATION"),
         job("PROJECT MANAGER 2 - MECHANICAL ENGINEER (UNCLASSIFIED)", "ADMIN - STATE PUBLIC WORKS DIVISION"),
         job("Public Works Director", "Public Works"),
+        job("GIS Analyst", "Information Technology"),
     ]
     DROP = [
         job("Sewer Technician 1", "Public Works"),
@@ -33,6 +34,7 @@ class FilterTests(unittest.TestCase):
         job("Recreation Aide Lead- Sports", "Parks & Recreation"),
         job("Civil Engineer - Las Vegas", "DEPARTMENT OF TRANSPORTATION"),
         job("HIGHWAY CONSTRUCTION AID", "DEPARTMENT OF TRANSPORTATION"),
+        job("Logistics Specialist", "Purchasing"),
     ]
 
     def test_kept(self):
@@ -44,6 +46,20 @@ class FilterTests(unittest.TestCase):
         for j in self.DROP:
             with self.subTest(title=j["title"]):
                 self.assertFalse(jobs.wanted(j))
+
+    def test_far_locations_dropped(self):
+        for loc in ["Las Vegas", "Elko", "Ely", "Winnemucca", "Boulder City", "Indian Springs",
+                    "Southern Nevada", "Beatty", "Orovada", "Carlin"]:
+            with self.subTest(location=loc):
+                self.assertFalse(jobs.wanted({**job("PROFESSIONAL ENGINEER", "DEPARTMENT OF TRANSPORTATION"),
+                                              "location": loc}))
+
+    def test_near_locations_kept(self):
+        for loc in ["Carson City", "Reno", "Sparks", "Reno/Sparks", "Nevada", "Northern Nevada",
+                    "Incline Village", "Fernley", "Fallon", ""]:
+            with self.subTest(location=loc):
+                self.assertTrue(jobs.wanted({**job("PROFESSIONAL ENGINEER", "DEPARTMENT OF TRANSPORTATION"),
+                                             "location": loc}))
 
     def test_manual_always_kept(self):
         self.assertTrue(jobs.wanted({**job("Anything"), "manual": True}))
@@ -60,6 +76,8 @@ class ParserTests(unittest.TestCase):
         self.assertIn("$33.30", pe["salary"])
         self.assertEqual(pe["closes"], "Open until filled")
         self.assertEqual(pe["posted"], "Posted 3 days ago")
+        self.assertEqual(pe["location"], "Carson City, NV")
+        self.assertEqual(out[1]["location"], "")
         self.assertEqual(out[1]["title"], "Sewer Technician 1 & 2")
 
     def test_tmwa(self):
