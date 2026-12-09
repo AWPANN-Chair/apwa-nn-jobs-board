@@ -196,6 +196,35 @@ class TimeTests(unittest.TestCase):
         self.assertEqual(jobs.pacific_stamp(self.utc(2026, 11, 1, 9, 0)), "Nov 01, 2026 01:00 AM PT")
 
 
+class TidyTests(unittest.TestCase):
+    def test_all_caps_become_title_case(self):
+        cases = {
+            "ENGINEERING TECHNICIAN 4": "Engineering Technician 4",
+            "PROJECT MANAGER 2 - MECHANICAL ENGINEER (UNCLASSIFIED)": "Project Manager 2 - Mechanical Engineer (Unclassified)",
+            "PROFESSIONAL ENGINEERING SPECIALIST, P.E.": "Professional Engineering Specialist, P.E.",
+            "STAFF 2 ASSOCIATE ENGINEER- CARSON CITY": "Staff 2 Associate Engineer- Carson City",
+            "DEPARTMENT OF TRANSPORTATION": "Department of Transportation",
+            "DCNR - DIVISION OF WATER RESOURCES": "DCNR - Division of Water Resources",
+            "ADMIN - STATE PUBLIC WORKS DIVISION": "Admin - State Public Works Division",
+            "GIS ANALYST II": "GIS Analyst II",
+            "SUPERVISOR, RIGHT-OF-WAY": "Supervisor, Right-of-Way",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(jobs.tidy(raw), want)
+
+    def test_mixed_case_untouched(self):
+        for t in ["Plans Examiner", "BUILDING INSPECTOR (Intermittent)", "Sewer Technician 1", ""]:
+            self.assertEqual(jobs.tidy(t), t)
+
+    def test_render_uses_tidy(self):
+        page = jobs.render([{"id": "1", "agency": "State of Nevada", "title": "PROFESSIONAL ENGINEER",
+                             "url": "https://x.gov", "salary": "", "category": "",
+                             "department": "DEPARTMENT OF TRANSPORTATION", "closes": "", "posted": ""}], "now")
+        self.assertIn("Professional Engineer", page)
+        self.assertIn("Department of Transportation", page)
+
+
 class RenderTests(unittest.TestCase):
     def test_renders_rows_and_count(self):
         rows = [{"id": "1", "agency": "Carson City", "title": "Plans Examiner",
