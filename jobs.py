@@ -3,7 +3,7 @@ and write an embeddable jobs board (jobs.html) plus jobs.json.
 
 Usage: python jobs.py [--all]   (--all disables the filter, for tuning)
 """
-import html, json, re, sys, urllib.request, datetime
+import html, json, re, sys, time, urllib.request, datetime
 
 AGENCIES = {
     "reno": "City of Reno",
@@ -15,6 +15,7 @@ AGENCIES = {
 }
 TMWA_URL = "https://jobs.tmwa.com"
 BASE = "https://www.governmentjobs.com"
+MAX_PAGES = 80   # 10 postings per page; the State of Nevada alone has ~35 pages
 SITE_URL = "https://apwa-northern-nevada.square.site/jobs-in-public-works"   # APWA Northern Nevada Square site, for the back link
 PAGE_URL = "https://awpann-chair.github.io/apwa-nn-jobs-board/"
 UA = {"User-Agent": "Mozilla/5.0 (APWA jobs board)", "X-Requested-With": "XMLHttpRequest"}
@@ -39,9 +40,16 @@ EXCLUDE = re.compile(
     r"voluntary demotion|eligib(le|ility) list|interest list", re.I)
 
 
-def fetch(url):
-    req = urllib.request.Request(url, headers=UA)
-    return urllib.request.urlopen(req, timeout=30).read().decode("utf8", "replace")
+def fetch(url, tries=3):
+    """GET a page, retrying briefly on errors (NEOGOV sometimes returns a 500)."""
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            return urllib.request.urlopen(req, timeout=30).read().decode("utf8", "replace")
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            time.sleep(2 * (attempt + 1))
 
 
 def clean(s):
@@ -81,20 +89,21 @@ def parse(page_html, slug, name):
 def collect():
     jobs = []
     for slug, name in AGENCIES.items():
-        page = 1
+        # Sorting by title keeps pages stable; the default order shifts between
+        # requests, so pages overlap and some postings never appear.
         seen = set()
-        while page <= 10:
+        for page in range(1, MAX_PAGES + 1):
             try:
-                h = fetch(f"{BASE}/careers/home/index?agency={slug}&page={page}")
+                h = fetch(f"{BASE}/careers/home/index?agency={slug}&page={page}"
+                          "&sort=PositionTitle&isDescendingSort=false")
             except Exception as e:
-                print(f"! {name}: {e}", file=sys.stderr)
+                print(f"! {name} page {page}: {e}", file=sys.stderr)
                 break
-            items = [j for j in parse(h, slug, name) if j["id"] not in seen]
-            if not items:
+            found = parse(h, slug, name)
+            if not found:
                 break
-            seen.update(j["id"] for j in items)
-            jobs += items
-            page += 1
+            jobs += [j for j in found if j["id"] not in seen]
+            seen.update(j["id"] for j in found)
     return jobs + collect_tmwa() + collect_fernley() + collect_manual()
 
 

@@ -84,6 +84,49 @@ class ParserTests(unittest.TestCase):
             self.assertEqual(jobs.collect_fernley(), [])
 
 
+def neogov_page(*ids):
+    return "".join(f'<li class="list-item" data-job-id="{i}"><a href="/careers/x/jobs/{i}/t">Engineer {i}</a>'
+                   f'<ul class="list-meta"><li>Department: Public Works</li></ul></li>' for i in ids)
+
+
+class PaginationTests(unittest.TestCase):
+    def collect_with(self, pages):
+        urls = []
+
+        def fake_fetch(url):
+            urls.append(url)
+            page = int(url.rsplit("page=", 1)[1].split("&")[0])
+            return pages.get(page, "")
+        with mock.patch.object(jobs, "AGENCIES", {"x": "X"}), \
+             mock.patch.object(jobs, "fetch", side_effect=fake_fetch), \
+             mock.patch.object(jobs, "collect_tmwa", return_value=[]), \
+             mock.patch.object(jobs, "collect_fernley", return_value=[]), \
+             mock.patch.object(jobs, "collect_manual", return_value=[]):
+            return jobs.collect(), urls
+
+    def test_overlapping_page_does_not_stop_early_and_dedupes(self):
+        out, _ = self.collect_with({1: neogov_page(1, 2), 2: neogov_page(2), 3: neogov_page(3)})
+        self.assertEqual([j["id"] for j in out], ["1", "2", "3"])
+
+    def test_reads_past_ten_pages(self):
+        out, _ = self.collect_with({p: neogov_page(p) for p in range(1, 36)})
+        self.assertEqual(len(out), 35)
+
+    def test_requests_stable_sort(self):
+        _, urls = self.collect_with({1: neogov_page(1)})
+        self.assertIn("sort=PositionTitle", urls[0])
+
+
+class FetchTests(unittest.TestCase):
+    def test_retries_then_succeeds(self):
+        resp = mock.MagicMock()
+        resp.read.return_value = b"ok"
+        with mock.patch("urllib.request.urlopen", side_effect=[OSError("500"), resp]) as op, \
+             mock.patch("time.sleep"):
+            self.assertEqual(jobs.fetch("https://example.gov"), "ok")
+        self.assertEqual(op.call_count, 2)
+
+
 class SecurityTests(unittest.TestCase):
     def row(self, **kw):
         base = {"id": "1", "agency": "A", "title": "T", "url": "https://example.gov/j",
