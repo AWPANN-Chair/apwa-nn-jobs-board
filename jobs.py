@@ -158,6 +158,52 @@ def collect_manual():
             for d in data if not d.get("expires") or d["expires"] >= today]
 
 
+def monitor_trigid():
+    """TRI-GID posts announcements as PDFs on a Wix site, so there is nothing to parse.
+    Fingerprint the announcement PDFs and the 'currently looking for' banner; when they
+    change, write trigid_alert.md (the GitHub Action turns it into an issue)."""
+    import hashlib, os
+    state_path = os.path.join("state", "trigid.json")
+    try:
+        page = fetch("https://www.tri-gid.org/employment")
+        home = clean(re.sub(r"<script.*?</script>|<style.*?</style>", "", page, flags=re.S))
+    except Exception as e:
+        print(f"! TRI-GID: {e}", file=sys.stderr)
+        return
+    banner = re.search(r"TRI-GID is currently looking for ([^.]*)\.", home)
+    pdfs, failed = {}, False
+    for href, text in re.findall(r'<a [^>]*href="(https://www\.tri-gid\.org/_files/[^"]+\.pdf)"[^>]*>(.*?)</a>', page, re.S):
+        label = clean(text)
+        if "announcement" in label.lower():
+            try:
+                pdfs[label] = {"url": href,
+                               "sha": hashlib.sha256(urllib.request.urlopen(
+                                   urllib.request.Request(href, headers=UA), timeout=30).read()).hexdigest()}
+            except Exception as e:
+                print(f"! TRI-GID pdf {label}: {e}", file=sys.stderr)
+                failed = True
+    if failed or not pdfs:
+        print("! TRI-GID: incomplete fetch, state not updated", file=sys.stderr)
+        return
+    new = {"banner": banner.group(1) if banner else "", "pdfs": pdfs}
+    try:
+        old = json.load(open(state_path, encoding="utf8"))
+    except FileNotFoundError:
+        old = None
+    os.makedirs("state", exist_ok=True)
+    json.dump(new, open(state_path, "w", encoding="utf8"), indent=2)
+    if old is not None and old != new:
+        lines = ["TRI-GID changed its employment page.", "",
+                 f"Banner now: {new['banner'] or '(none)'}", ""]
+        for label, d in pdfs.items():
+            if old.get("pdfs", {}).get(label, {}).get("sha") != d["sha"]:
+                lines.append(f"- UPDATED: [{label}]({d['url']})")
+        lines += ["", "Review it; if it is an engineering, project management or public works role, add it to manual.json.",
+                  "Page: https://www.tri-gid.org/employment"]
+        open("trigid_alert.md", "w", encoding="utf8").write(chr(10).join(lines))
+        print("TRI-GID changed - alert written")
+
+
 CHECK_DIRECTLY = {
     "RTC Washoe": "https://rtcwashoe.com/news/careers/",
     "TRI-GID": "https://www.tri-gid.org/employment",
@@ -226,6 +272,7 @@ q.oninput=f;a.onchange=f;
 
 
 if __name__ == "__main__":
+    monitor_trigid()
     allj = collect()
     jobs = allj if "--all" in sys.argv else [j for j in allj if wanted(j)]
     stamp = datetime.datetime.now().strftime("%b %d, %Y %I:%M %p")

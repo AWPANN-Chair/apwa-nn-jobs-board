@@ -5,6 +5,7 @@ on:
   workflow_dispatch: {}
 permissions:
   contents: write
+  issues: write
 jobs:
   refresh:
     runs-on: ubuntu-latest
@@ -22,5 +23,12 @@ jobs:
       - name: Commit page
         run: |
           git config user.name "jobs-bot"; git config user.email "jobs-bot@users.noreply.github.com"
-          git add docs/index.html
+          git add docs/index.html state/trigid.json
           git diff --cached --quiet || git commit -m "Refresh jobs board" && git push
+      - name: Alert on TRI-GID change
+        run: |
+          if [ -f trigid_alert.md ]; then
+            gh issue create --title "TRI-GID employment page changed ($(date +%F))" --body-file trigid_alert.md
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
