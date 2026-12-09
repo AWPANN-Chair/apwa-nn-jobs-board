@@ -1,0 +1,236 @@
+"""Collect public-works / engineering job postings from NEOGOV agency pages
+and write an embeddable jobs board (jobs.html) plus jobs.json.
+
+Usage: python jobs.py [--all]   (--all disables the filter, for tuning)
+"""
+import html, json, re, sys, urllib.request, datetime
+
+AGENCIES = {
+    "reno": "City of Reno",
+    "sparks": "City of Sparks",
+    "washoecounty": "Washoe County",
+    "carsoncity": "Carson City",
+    "storeycounty": "Storey County",
+    "nv": "State of Nevada",   # includes NDOT and State Public Works
+}
+TMWA_URL = "https://jobs.tmwa.com"
+BASE = "https://www.governmentjobs.com"
+UA = {"User-Agent": "Mozilla/5.0 (APWA jobs board)", "X-Requested-With": "XMLHttpRequest"}
+
+# Include: engineering / public works. Construction only when inspection or CM.
+INCLUDE = re.compile(
+    r"engineer|public works|surveyor|survey tech|inspector|inspection|"
+    r"construction manage|project manage|capital project|traffic|transportation|"
+    r"stormwater|storm water|wastewater|water (utility|resource|quality|system)|"
+    r"utilit(y|ies)|street|road|fleet|facilit|maintenance (superintendent|supervisor|manager)|"
+    r"gis|cad |drafter|planner|plans examiner|code enforcement|environmental|"
+    r"right[- ]of[- ]way|asset manage|cip\b|program manager|superintendent", re.I)
+# Construction-trade / field-labor titles to drop unless inspection/CM
+TRADE = re.compile(
+    r"\b(laborer|equipment operator|maintenance worker|operator|mechanic|"
+    r"technician i\b|welder|carpenter|painter|electrician|plumber|groundskeeper|"
+    r"driver|custodian|aide|assistant)\b", re.I)
+KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage", re.I)
+EXCLUDE = re.compile(
+    r"police|investigator|psycholog|health|wildlife|biolog|boiler|apprais|fleet service|agricultur|corrections|correctional|fire\b|firefighter|dispatcher|deputy|sheriff|nurse|librar|recreation|"
+    r"attorney|clerk|judge|court|social work|juvenile|detention|paramedic|"
+    r"voluntary demotion|eligib(le|ility) list|interest list", re.I)
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers=UA)
+    return urllib.request.urlopen(req, timeout=30).read().decode("utf8", "replace")
+
+
+def clean(s):
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s))).strip()
+
+
+def parse(page_html, slug, name):
+    out = []
+    for m in re.finditer(r'<li class="list-item" data-job-id="(\d+)">(.*?)</li>\s*(?=<li class="list-item"|\Z)',
+                         page_html, re.S):
+        jid, body = m.groups()
+        a = re.search(r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', body, re.S)
+        if not a:
+            continue
+        meta = re.findall(r"<li[^>]*>(.*?)</li>", body, re.S)
+        meta = [clean(x) for x in meta if clean(x)]
+        salary = next((x for x in meta if "$" in x), "")
+        cat = next((x[9:] for x in meta if x.startswith("Category:")), "")
+        dept = next((x[11:] for x in meta if x.startswith("Department:")), "")
+        ends = re.search(r'list-entry-ends">(.*?)</span>', body, re.S)
+        posted = re.search(r'list-entry-starts"><span>(.*?)</span>', body, re.S)
+        out.append({
+            "id": jid, "agency": name,
+            "title": clean(a.group(2)),
+            "url": BASE + a.group(1),
+            "salary": salary.replace(" - ", " – "),
+            "category": cat, "department": dept,
+            "closes": clean(ends.group(1)) if ends else "Open until filled",
+            "posted": clean(posted.group(1)) if posted else "",
+        })
+    return out
+
+
+def collect():
+    jobs = []
+    for slug, name in AGENCIES.items():
+        page = 1
+        seen = set()
+        while page <= 10:
+            try:
+                h = fetch(f"{BASE}/careers/home/index?agency={slug}&page={page}")
+            except Exception as e:
+                print(f"! {name}: {e}", file=sys.stderr)
+                break
+            items = [j for j in parse(h, slug, name) if j["id"] not in seen]
+            if not items:
+                break
+            seen.update(j["id"] for j in items)
+            jobs += items
+            page += 1
+    return jobs + collect_tmwa() + collect_fernley() + collect_manual()
+
+
+LEAD = re.compile(r"director|manager|administrator|superintendent|supervisor|coordinator|chief|deputy", re.I)
+DOMAIN = re.compile(
+    r"public works|utilit|engineering|transportation|water|sewer|stormwater|street|road|"
+    r"fleet|facilit|community development|development services|capital|infrastructure|planning", re.I)
+
+
+def collect_tmwa():
+    """TMWA runs its own job board; rows are plain HTML table cells."""
+    out = []
+    try:
+        h = fetch(TMWA_URL)
+    except Exception as e:
+        print(f"! TMWA: {e}", file=sys.stderr)
+        return out
+    for row in re.findall(r"<tr class=\"(?:odd|even)row\">(.*?)</tr>", h, re.S):
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+        a = re.search(r'href="([^"]+)"', cells[0]) if cells else None
+        if not a or len(cells) < 5:
+            continue
+        out.append({
+            "id": a.group(1).rsplit("/", 1)[-1], "agency": "TMWA",
+            "title": clean(cells[0]), "url": a.group(1),
+            "salary": clean(cells[1]) + " " + clean(cells[3]),
+            "category": "", "department": clean(cells[4]),
+            "closes": clean(cells[2]), "posted": "",
+        })
+    return out
+
+
+FAR = re.compile(r"las vegas|henderson|elko|ely|tonopah|winnemucca|pahrump|laughlin|mesquite|battle mountain", re.I)
+
+
+def collect_fernley():
+    """City of Fernley (CivicEngage) lists jobs on Jobs.aspx."""
+    out, seen = [], set()
+    try:
+        h = fetch("https://www.cityoffernley.org/Jobs.aspx")
+    except Exception as e:
+        print(f"! Fernley: {e}", file=sys.stderr)
+        return out
+    for href, text in re.findall(r'<a [^>]*href="(/Jobs\.aspx\?[^"]*JobID=[^"]+)"[^>]*>(.*?)</a>', h, re.S):
+        title = clean(text)
+        href = html.unescape(href)
+        if not title or title.startswith("Full Description") or href in seen:
+            continue
+        seen.add(href)
+        out.append({"id": href, "agency": "City of Fernley", "title": title,
+                    "url": "https://www.cityoffernley.org" + href, "salary": "",
+                    "category": "", "department": "", "closes": "See posting", "posted": ""})
+    return out
+
+
+def collect_manual():
+    """Hand-entered postings (RTC Washoe, TRFMA, TRI-GID, Fallon...) from manual.json."""
+    try:
+        data = json.load(open("manual.json", encoding="utf8"))
+    except FileNotFoundError:
+        return []
+    today = datetime.date.today().isoformat()
+    return [{"id": d["url"], "agency": d["agency"], "title": d["title"], "url": d["url"],
+             "salary": d.get("salary", ""), "category": "", "department": d.get("department", ""),
+             "closes": d.get("closes", "See posting"), "posted": "Added by APWA", "manual": True}
+            for d in data if not d.get("expires") or d["expires"] >= today]
+
+
+CHECK_DIRECTLY = {
+    "RTC Washoe": "https://rtcwashoe.com/news/careers/",
+    "TRI-GID": "https://www.tri-gid.org/employment",
+    "City of Fallon": "https://www.fallonnevada.gov/resources/job-opportunities/",
+    "NDEP": "https://ndep.nv.gov/about/ndep-career-opportunities",
+}
+
+
+def wanted(j):
+    if j.get("manual"):
+        return True
+    if FAR.search(j["title"]):
+        return False
+    text = " ".join([j["title"], j["category"], j["department"]])
+    if EXCLUDE.search(text):
+        return False
+    leadership = LEAD.search(j["title"]) and DOMAIN.search(text)
+    if not (INCLUDE.search(text) or leadership):
+        return False
+    if leadership and not TRADE.search(j["title"]):
+        return True
+    if TRADE.search(j["title"]) and not KEEP_ANYWAY.search(j["title"]):
+        return False
+    return True
+
+
+def render(jobs, updated):
+    rows = "\n".join(
+        f'<tr><td><a href="{html.escape(j["url"])}" target="_blank" rel="noopener">{html.escape(j["title"])}</a>'
+        f'<div class="dept">{html.escape(j["department"])}</div></td>'
+        f'<td data-a="{html.escape(j["agency"])}">{html.escape(j["agency"])}</td>'
+        f'<td>{html.escape(j["salary"])}</td><td>{html.escape(j["closes"])}<div class="dept">{html.escape(j["posted"])}</div></td>'
+        f'<td><a class="apply" href="{html.escape(j["url"])}" target="_blank" rel="noopener">View &amp; Apply</a></td></tr>'
+        for j in sorted(jobs, key=lambda j: (j["agency"], j["title"])))
+    check = " · ".join(f'<a href="{u}" target="_blank" rel="noopener">{n}</a>' for n, u in CHECK_DIRECTLY.items())
+    names = list(AGENCIES.values()) + ["TMWA", "City of Fernley"]
+    agencies = "".join(f'<option>{html.escape(n)}</option>' for n in names)
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Public Works &amp; Engineering Jobs</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Averia+Libre&family=Quicksand:wght@600&display=swap');
+body{{font:15px/1.5 "Averia Libre",Inter,Arial,sans-serif;margin:0;padding:12px;color:#fff;background:#080727}}
+.bar{{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}}
+input,select{{padding:9px;border:1px solid #3b3a6b;border-radius:6px;font:inherit;background:#12113d;color:#fff}}input{{flex:1;min-width:180px}}
+table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px 8px;border-bottom:1px solid #26255a;vertical-align:top}}
+th{{color:#fcf9d9;font:600 13px Quicksand,sans-serif;text-transform:uppercase;letter-spacing:.06em}}
+.dept{{font-size:13px;color:#b9b8d8}}a{{color:#8fb0ff;text-decoration:none}}a:hover{{text-decoration:underline}}
+td:first-child a{{color:#fcf9d9;font:600 16px Quicksand,sans-serif}}
+.apply{{white-space:nowrap;font-weight:600}}.foot{{font-size:12px;color:#b9b8d8;margin-top:12px}}
+@media(max-width:640px){{th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4){{display:none}}}}
+</style></head><body>
+<div class="bar"><input id="q" placeholder="Search jobs (e.g. engineer, inspector)…" aria-label="Search jobs">
+<select id="a" aria-label="Agency"><option value="">All agencies</option>{agencies}</select></div>
+<table><thead><tr><th>Position</th><th>Agency</th><th>Salary</th><th>Closes</th><th></th></tr></thead>
+<tbody id="t">{rows}</tbody></table>
+<p id="none" style="display:none">No matching openings right now.</p>
+<p class="foot">{len(jobs)} openings from City of Reno, City of Sparks, Washoe County, Storey County, Carson City, City of Fernley, State of Nevada (incl. NDOT, NDEP) and TMWA. Updated {updated}.
+Listings come from each agency's official job page; apply there.<br>
+Also check directly: {check}</p>
+<script>
+const q=document.getElementById('q'),a=document.getElementById('a'),rows=[...document.querySelectorAll('#t tr')];
+function f(){{let n=0;rows.forEach(r=>{{const ok=r.textContent.toLowerCase().includes(q.value.toLowerCase())&&(!a.value||r.children[1].dataset.a===a.value);r.style.display=ok?'':'none';n+=ok}});
+document.getElementById('none').style.display=n?'none':''}}
+q.oninput=f;a.onchange=f;
+</script></body></html>"""
+
+
+if __name__ == "__main__":
+    allj = collect()
+    jobs = allj if "--all" in sys.argv else [j for j in allj if wanted(j)]
+    stamp = datetime.datetime.now().strftime("%b %d, %Y %I:%M %p")
+    json.dump(jobs, open("jobs.json", "w", encoding="utf8"), indent=2)
+    open("jobs.html", "w", encoding="utf8").write(render(jobs, stamp))
+    print(f"{len(allj)} total postings, {len(jobs)} kept")
+    for j in jobs:
+        print(f"  [{j['agency']}] {j['title']}  ({j['department']})")

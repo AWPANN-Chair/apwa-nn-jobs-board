@@ -1,0 +1,26 @@
+name: Refresh jobs board
+on:
+  schedule:
+    - cron: "0 14 * * *"   # daily, ~6-7am Pacific
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Build board
+        run: |
+          python jobs.py > run.log
+          head -1 run.log
+          n=$(head -1 run.log | awk '{print $1}')
+          if [ "$n" -lt 40 ]; then echo "Only $n postings fetched; keeping last good page"; exit 1; fi
+          cp jobs.html docs/index.html
+      - name: Commit page
+        run: |
+          git config user.name "jobs-bot"; git config user.email "jobs-bot@users.noreply.github.com"
+          git add docs/index.html
+          git diff --cached --quiet || git commit -m "Refresh jobs board" && git push
