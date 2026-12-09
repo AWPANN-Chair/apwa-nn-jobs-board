@@ -15,6 +15,8 @@ AGENCIES = {
 }
 TMWA_URL = "https://jobs.tmwa.com"
 BASE = "https://www.governmentjobs.com"
+SITE_URL = "https://apwa-northern-nevada.square.site/jobs-in-public-works"   # APWA Northern Nevada Square site, for the back link
+PAGE_URL = "https://awpann-chair.github.io/apwa-nn-jobs-board/"
 UA = {"User-Agent": "Mozilla/5.0 (APWA jobs board)", "X-Requested-With": "XMLHttpRequest"}
 
 # Include: engineering / public works. Construction only when inspection or CM.
@@ -240,9 +242,16 @@ def render(jobs, updated):
         for j in sorted(jobs, key=lambda j: (j["agency"], j["title"])))
     check = " · ".join(f'<a href="{u}" target="_blank" rel="noopener">{n}</a>' for n, u in CHECK_DIRECTLY.items())
     names = list(AGENCIES.values()) + ["TMWA", "City of Fernley"]
+    back = f'<a class="back" href="{html.escape(SITE_URL)}">&larr; Back to APWA Northern Nevada</a>' if SITE_URL else ""
     agencies = "".join(f'<option>{html.escape(n)}</option>' for n in names)
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Public Works &amp; Engineering Jobs</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Northern Nevada Public Works &amp; Engineering Jobs | APWA Northern Nevada</title>
+<meta name="description" content="Engineering, inspection, project management and public works openings from Northern Nevada agencies, updated every Monday.">
+<meta property="og:title" content="Northern Nevada Public Works &amp; Engineering Jobs">
+<meta property="og:description" content="Openings from Reno, Sparks, Washoe County, Carson City, Storey County, Fernley, the State of Nevada and TMWA, updated every Monday.">
+<meta property="og:image" content="{PAGE_URL}northern-nevada-jobs.png"><meta property="og:url" content="{PAGE_URL}">
+<meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Averia+Libre&family=Quicksand:wght@600&display=swap');
 body{{font:15px/1.5 "Averia Libre",Inter,Arial,sans-serif;margin:0;padding:12px;color:#fff;background:#080727}}
@@ -252,9 +261,14 @@ table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px 
 th{{color:#fcf9d9;font:600 13px Quicksand,sans-serif;text-transform:uppercase;letter-spacing:.06em}}
 .dept{{font-size:13px;color:#b9b8d8}}a{{color:#8fb0ff;text-decoration:none}}a:hover{{text-decoration:underline}}
 td:first-child a{{color:#fcf9d9;font:600 16px Quicksand,sans-serif}}
-.apply{{white-space:nowrap;font-weight:600}}.foot{{font-size:12px;color:#b9b8d8;margin-top:12px}}
+.apply{{white-space:nowrap;font-weight:600}}
+.back{{display:inline-block;font-size:14px;margin-bottom:14px}}.eyebrow{{color:#8fb0ff;font:600 13px Quicksand,sans-serif;letter-spacing:.2em;text-transform:uppercase}}
+h1{{color:#fcf9d9;font:700 30px/1.2 Quicksand,sans-serif;margin:4px 0 6px}}.intro{{color:#b9b8d8;margin:0 0 16px;max-width:720px}}.foot{{font-size:12px;color:#b9b8d8;margin-top:12px}}
 @media(max-width:640px){{th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4){{display:none}}}}
 </style></head><body>
+{back}<div class="eyebrow">APWA Northern Nevada</div>
+<h1>Public Works &amp; Engineering Jobs</h1>
+<p class="intro">Engineering, inspection, project management and public works openings from agencies across Northern Nevada, updated every Monday. Each listing links to the agency's official posting, where you apply.</p>
 <div class="bar"><input id="q" placeholder="Search jobs (e.g. engineer, inspector)…" aria-label="Search jobs">
 <select id="a" aria-label="Agency"><option value="">All agencies</option>{agencies}</select></div>
 <table><thead><tr><th>Position</th><th>Agency</th><th>Salary</th><th>Closes</th><th></th></tr></thead>
