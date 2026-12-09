@@ -1,0 +1,97 @@
+import os
+import unittest
+from unittest import mock
+
+import jobs
+
+HERE = os.path.dirname(__file__)
+
+
+def fixture(name):
+    with open(os.path.join(HERE, "fixtures", name), encoding="utf8") as f:
+        return f.read()
+
+
+def job(title, department="", category="", agency="Test"):
+    return {"title": title, "department": department, "category": category, "agency": agency}
+
+
+class FilterTests(unittest.TestCase):
+    KEEP = [
+        job("Plans Examiner", "Community Development"),
+        job("Building Inspector II", "Community Development"),
+        job("PROFESSIONAL ENGINEER", "DEPARTMENT OF TRANSPORTATION"),
+        job("ENGINEERING TECHNICIAN 4", "DEPARTMENT OF TRANSPORTATION"),
+        job("PROJECT MANAGER 2 - MECHANICAL ENGINEER (UNCLASSIFIED)", "ADMIN - STATE PUBLIC WORKS DIVISION"),
+        job("Public Works Director", "Public Works"),
+    ]
+    DROP = [
+        job("Sewer Technician 1", "Public Works"),
+        job("Sewer Technician 1, Sewer Technician 2 or Sewer Technician 3", "Public Works"),
+        job("Police Officer", "Police"),
+        job("Office Clerk", "Public Works"),
+        job("Recreation Aide Lead- Sports", "Parks & Recreation"),
+        job("Civil Engineer - Las Vegas", "DEPARTMENT OF TRANSPORTATION"),
+    ]
+
+    def test_kept(self):
+        for j in self.KEEP:
+            with self.subTest(title=j["title"]):
+                self.assertTrue(jobs.wanted(j))
+
+    def test_dropped(self):
+        for j in self.DROP:
+            with self.subTest(title=j["title"]):
+                self.assertFalse(jobs.wanted(j))
+
+    def test_manual_always_kept(self):
+        self.assertTrue(jobs.wanted({**job("Anything"), "manual": True}))
+
+
+class ParserTests(unittest.TestCase):
+    def test_neogov(self):
+        out = jobs.parse(fixture("neogov.html"), "carsoncity", "Carson City")
+        self.assertEqual([j["id"] for j in out], ["111", "222"])
+        pe = out[0]
+        self.assertEqual(pe["title"], "Plans Examiner")
+        self.assertEqual(pe["url"], "https://www.governmentjobs.com/careers/carsoncity/jobs/111/plans-examiner")
+        self.assertEqual(pe["department"], "Community Development")
+        self.assertIn("$33.30", pe["salary"])
+        self.assertEqual(pe["closes"], "Open until filled")
+        self.assertEqual(pe["posted"], "Posted 3 days ago")
+        self.assertEqual(out[1]["title"], "Sewer Technician 1 & 2")
+
+    def test_tmwa(self):
+        with mock.patch.object(jobs, "fetch", return_value=fixture("tmwa.html")):
+            out = jobs.collect_tmwa()
+        self.assertEqual([j["title"] for j in out], ["Water Utility Helper", "Senior Engineer"])
+        self.assertEqual(out[1]["url"], "https://jobs.tmwa.com/postings/43")
+        self.assertEqual(out[1]["department"], "Engineering")
+
+    def test_fernley_dedupes_and_skips_description_links(self):
+        with mock.patch.object(jobs, "fetch", return_value=fixture("fernley.html")):
+            out = jobs.collect_fernley()
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["title"], "Associate Planner")
+        self.assertTrue(out[0]["url"].startswith("https://www.cityoffernley.org/Jobs.aspx?"))
+        self.assertIn("&JobID=", out[0]["url"])
+
+    def test_fetch_failure_returns_empty(self):
+        with mock.patch.object(jobs, "fetch", side_effect=OSError("down")), \
+             mock.patch("sys.stderr"):
+            self.assertEqual(jobs.collect_tmwa(), [])
+            self.assertEqual(jobs.collect_fernley(), [])
+
+
+class RenderTests(unittest.TestCase):
+    def test_renders_rows_and_count(self):
+        rows = [{"id": "1", "agency": "Carson City", "title": "Plans Examiner",
+                 "url": "https://www.governmentjobs.com/x", "salary": "", "category": "",
+                 "department": "", "closes": "", "posted": ""}]
+        page = jobs.render(rows, "Dec 08, 2026")
+        self.assertIn("Plans Examiner", page)
+        self.assertIn("Dec 08, 2026", page)
+
+
+if __name__ == "__main__":
+    unittest.main()

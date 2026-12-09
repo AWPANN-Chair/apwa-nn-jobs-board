@@ -50,17 +50,20 @@ def clean(s):
 
 def parse(page_html, slug, name):
     out = []
-    for m in re.finditer(r'<li class="list-item" data-job-id="(\d+)">(.*?)</li>\s*(?=<li class="list-item"|\Z)',
-                         page_html, re.S):
-        jid, body = m.groups()
+    starts = list(re.finditer(r'<li class="list-item" data-job-id="(\d+)">', page_html))
+    for i, m in enumerate(starts):
+        jid = m.group(1)
+        end = starts[i + 1].start() if i + 1 < len(starts) else len(page_html)
+        body = page_html[m.end():end].split('class="share-container"', 1)[0]
         a = re.search(r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', body, re.S)
         if not a:
             continue
-        meta = re.findall(r"<li[^>]*>(.*?)</li>", body, re.S)
+        ul = re.search(r'<ul class="list-meta">(.*?)</ul>', body, re.S)
+        meta = re.findall(r"<li[^>]*>(.*?)</li>", ul.group(1) if ul else "", re.S)
         meta = [clean(x) for x in meta if clean(x)]
         salary = next((x for x in meta if "$" in x), "")
-        cat = next((x[9:] for x in meta if x.startswith("Category:")), "")
-        dept = next((x[11:] for x in meta if x.startswith("Department:")), "")
+        cat = next((x[9:].strip() for x in meta if x.startswith("Category:")), "")
+        dept = next((x[11:].strip() for x in meta if x.startswith("Department:")), "")
         ends = re.search(r'list-entry-ends">(.*?)</span>', body, re.S)
         posted = re.search(r'list-entry-starts"><span>(.*?)</span>', body, re.S)
         out.append({
