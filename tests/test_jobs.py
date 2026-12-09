@@ -32,6 +32,7 @@ class FilterTests(unittest.TestCase):
         job("Office Clerk", "Public Works"),
         job("Recreation Aide Lead- Sports", "Parks & Recreation"),
         job("Civil Engineer - Las Vegas", "DEPARTMENT OF TRANSPORTATION"),
+        job("HIGHWAY CONSTRUCTION AID", "DEPARTMENT OF TRANSPORTATION"),
     ]
 
     def test_kept(self):

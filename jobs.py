@@ -31,7 +31,7 @@ INCLUDE = re.compile(
 TRADE = re.compile(
     r"\b(laborer|equipment operator|maintenance worker|operator|mechanic|"
     r"technician|welder|carpenter|painter|electrician|plumber|groundskeeper|"
-    r"driver|custodian|aide|assistant)\b", re.I)
+    r"driver|custodian|aide?|assistant)\b", re.I)
 KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage", re.I)
 EXCLUDE = re.compile(
     r"police|investigator|psycholog|health|wildlife|biolog|boiler|apprais|fleet service|agricultur|corrections|correctional|fire\b|firefighter|dispatcher|deputy|sheriff|nurse|librar|recreation|"
