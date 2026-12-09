@@ -28,7 +28,7 @@ INCLUDE = re.compile(
 # Construction-trade / field-labor titles to drop unless inspection/CM
 TRADE = re.compile(
     r"\b(laborer|equipment operator|maintenance worker|operator|mechanic|"
-    r"technician i\b|welder|carpenter|painter|electrician|plumber|groundskeeper|"
+    r"technician|welder|carpenter|painter|electrician|plumber|groundskeeper|"
     r"driver|custodian|aide|assistant)\b", re.I)
 KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage", re.I)
 EXCLUDE = re.compile(

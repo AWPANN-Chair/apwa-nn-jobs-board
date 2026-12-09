@@ -8,7 +8,7 @@ to embed in the APWA Square Online site.
   (NEOGOV), State of Nevada incl. NDOT / State Public Works / NDEP (NEOGOV), TMWA, City of Fernley.
 - **Manual (`manual.json`):** RTC Washoe, TRFMA, TRI-GID, City of Fallon. Add an entry with
   agency, title, url, optional closes and expires (YYYY-MM-DD).
-- **Run:** `python jobs.py` (Python 3.9+, standard library only). The GitHub Action runs it daily and
-  fails without overwriting the page if fewer than 40 postings were fetched (a sign a source changed).
+- **Run:** `python jobs.py` (Python 3.9+, standard library only). The GitHub Action runs it Mondays at 9am Pacific and
+  publishes however many postings match; it only keeps the old page if nothing at all could be fetched.
 - **Tuning:** the keyword filters (INCLUDE / EXCLUDE / TRADE / LEAD / DOMAIN) are at the top of `jobs.py`.
 - Listings link back to each agency's official posting; applications happen there.

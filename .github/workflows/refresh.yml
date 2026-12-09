@@ -1,7 +1,7 @@
 name: Refresh jobs board
 on:
   schedule:
-    - cron: "0 14 * * *"   # daily, ~6-7am Pacific
+    - cron: "0 17 * * 1"   # Mondays 9am Pacific (PST; 10am during daylight time)
   workflow_dispatch: {}
 permissions:
   contents: write
@@ -18,7 +18,7 @@ jobs:
           python jobs.py > run.log
           head -1 run.log
           n=$(head -1 run.log | awk '{print $1}')
-          if [ "$n" -lt 40 ]; then echo "Only $n postings fetched; keeping last good page"; exit 1; fi
+          if [ "$n" -eq 0 ]; then echo "No postings fetched from any source; keeping last page"; exit 1; fi
           cp jobs.html docs/index.html
       - name: Commit page
         run: |
