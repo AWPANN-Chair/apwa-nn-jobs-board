@@ -157,6 +157,10 @@ def collect_manual():
     except FileNotFoundError:
         return []
     today = datetime.date.today().isoformat()
+    for i, d in enumerate(data, 1):
+        missing = [k for k in ("agency", "title", "url") if not str(d.get(k, "")).strip()]
+        if missing:
+            raise ValueError(f"manual.json entry {i} is missing: {', '.join(missing)}")
     return [{"id": d["url"], "agency": d["agency"], "title": d["title"], "url": d["url"],
              "salary": d.get("salary", ""), "category": "", "department": d.get("department", ""),
              "closes": d.get("closes", "See posting"), "posted": "Added by APWA", "manual": True}
@@ -235,15 +239,21 @@ def wanted(j):
     return True
 
 
+def safe_url(url):
+    """Only allow http(s) links on the page; anything else (javascript:, data:...) becomes '#'."""
+    url = (url or "").strip()
+    return url if re.match(r"https?://", url, re.I) else "#"
+
+
 def render(jobs, updated):
     rows = "\n".join(
-        f'<tr><td><a href="{html.escape(j["url"])}" target="_blank" rel="noopener">{html.escape(j["title"])}</a>'
+        f'<tr><td><a href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">{html.escape(j["title"])}</a>'
         f'<div class="dept">{html.escape(j["department"])}</div></td>'
         f'<td data-a="{html.escape(j["agency"])}">{html.escape(j["agency"])}</td>'
         f'<td>{html.escape(j["salary"])}</td><td>{html.escape(j["closes"])}<div class="dept">{html.escape(j["posted"])}</div></td>'
-        f'<td><a class="apply" href="{html.escape(j["url"])}" target="_blank" rel="noopener">View &amp; Apply</a></td></tr>'
+        f'<td><a class="apply" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">View &amp; Apply</a></td></tr>'
         for j in sorted(jobs, key=lambda j: (j["agency"], j["title"])))
-    check = " · ".join(f'<a href="{u}" target="_blank" rel="noopener">{n}</a>' for n, u in CHECK_DIRECTLY.items())
+    check = " · ".join(f'<a href="{html.escape(safe_url(u))}" target="_blank" rel="noopener">{html.escape(n)}</a>' for n, u in CHECK_DIRECTLY.items())
     names = list(AGENCIES.values()) + ["TMWA", "City of Fernley"]
     back = f'<a class="back" href="{html.escape(SITE_URL)}">&larr; Back to APWA Northern Nevada</a>' if SITE_URL else ""
     agencies = "".join(f'<option>{html.escape(n)}</option>' for n in names)

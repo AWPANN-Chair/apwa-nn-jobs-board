@@ -84,6 +84,40 @@ class ParserTests(unittest.TestCase):
             self.assertEqual(jobs.collect_fernley(), [])
 
 
+class SecurityTests(unittest.TestCase):
+    def row(self, **kw):
+        base = {"id": "1", "agency": "A", "title": "T", "url": "https://example.gov/j",
+                "salary": "", "category": "", "department": "", "closes": "", "posted": ""}
+        return {**base, **kw}
+
+    def test_only_http_links(self):
+        for bad in ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "vbscript:x"]:
+            with self.subTest(url=bad):
+                page = jobs.render([self.row(url=bad)], "now")
+                self.assertNotIn(bad.strip().split(":")[0].lower() + ":", page.lower())
+        self.assertIn('href="https://example.gov/j"', jobs.render([self.row()], "now"))
+
+    def test_text_is_escaped(self):
+        page = jobs.render([self.row(title="<script>x()</script>", department='"><img src=x>',
+                                     salary="<b>", closes="<i>", posted="<u>", agency="<a>")], "now")
+        for raw in ["<script>x()", '"><img', "<b>", "<i>", "<u>"]:
+            self.assertNotIn(raw, page)
+
+    def test_manual_entry_missing_field_is_clear_error(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "manual.json"), "w", encoding="utf8") as f:
+                json.dump([{"agency": "RTC Washoe", "title": "Engineer"}], f)
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                with self.assertRaises(ValueError) as ctx:
+                    jobs.collect_manual()
+            finally:
+                os.chdir(cwd)
+        self.assertIn("url", str(ctx.exception))
+
+
 class RenderTests(unittest.TestCase):
     def test_renders_rows_and_count(self):
         rows = [{"id": "1", "agency": "Carson City", "title": "Plans Examiner",
