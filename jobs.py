@@ -3,7 +3,7 @@ and write an embeddable jobs board (jobs.html) plus jobs.json.
 
 Usage: python jobs.py [--all]   (--all disables the filter, for tuning)
 """
-import html, json, re, sys, urllib.request, datetime
+import html, json, re, sys, time, urllib.request, datetime
 
 AGENCIES = {
     "reno": "City of Reno",
@@ -15,6 +15,7 @@ AGENCIES = {
 }
 TMWA_URL = "https://jobs.tmwa.com"
 BASE = "https://www.governmentjobs.com"
+MAX_PAGES = 80   # 10 postings per page; the State of Nevada alone has ~35 pages
 SITE_URL = "https://apwa-northern-nevada.square.site/jobs-in-public-works"   # APWA Northern Nevada Square site, for the back link
 PAGE_URL = "https://awpann-chair.github.io/apwa-nn-jobs-board/"
 UA = {"User-Agent": "Mozilla/5.0 (APWA jobs board)", "X-Requested-With": "XMLHttpRequest"}
@@ -25,13 +26,13 @@ INCLUDE = re.compile(
     r"construction manage|project manage|capital project|traffic|transportation|"
     r"stormwater|storm water|wastewater|water (utility|resource|quality|system)|"
     r"utilit(y|ies)|street|road|fleet|facilit|maintenance (superintendent|supervisor|manager)|"
-    r"gis|cad |drafter|planner|plans examiner|code enforcement|environmental|"
+    r"\bgis\b|cad |drafter|planner|plans examiner|code enforcement|environmental|"
     r"right[- ]of[- ]way|asset manage|cip\b|program manager|superintendent", re.I)
 # Construction-trade / field-labor titles to drop unless inspection/CM
 TRADE = re.compile(
     r"\b(laborer|equipment operator|maintenance worker|operator|mechanic|"
     r"technician|welder|carpenter|painter|electrician|plumber|groundskeeper|"
-    r"driver|custodian|aide|assistant)\b", re.I)
+    r"driver|custodian|aide?|assistant)\b", re.I)
 KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage", re.I)
 EXCLUDE = re.compile(
     r"police|investigator|psycholog|health|wildlife|biolog|boiler|apprais|fleet service|agricultur|corrections|correctional|fire\b|firefighter|dispatcher|deputy|sheriff|nurse|librar|recreation|"
@@ -39,9 +40,16 @@ EXCLUDE = re.compile(
     r"voluntary demotion|eligib(le|ility) list|interest list", re.I)
 
 
-def fetch(url):
-    req = urllib.request.Request(url, headers=UA)
-    return urllib.request.urlopen(req, timeout=30).read().decode("utf8", "replace")
+def fetch(url, tries=3):
+    """GET a page, retrying briefly on errors (NEOGOV sometimes returns a 500)."""
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            return urllib.request.urlopen(req, timeout=30).read().decode("utf8", "replace")
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            time.sleep(2 * (attempt + 1))
 
 
 def clean(s):
@@ -50,17 +58,21 @@ def clean(s):
 
 def parse(page_html, slug, name):
     out = []
-    for m in re.finditer(r'<li class="list-item" data-job-id="(\d+)">(.*?)</li>\s*(?=<li class="list-item"|\Z)',
-                         page_html, re.S):
-        jid, body = m.groups()
+    starts = list(re.finditer(r'<li class="list-item" data-job-id="(\d+)">', page_html))
+    for i, m in enumerate(starts):
+        jid = m.group(1)
+        end = starts[i + 1].start() if i + 1 < len(starts) else len(page_html)
+        body = page_html[m.end():end].split('class="share-container"', 1)[0]
         a = re.search(r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', body, re.S)
         if not a:
             continue
-        meta = re.findall(r"<li[^>]*>(.*?)</li>", body, re.S)
+        ul = re.search(r'<ul class="list-meta">(.*?)</ul>', body, re.S)
+        meta = re.findall(r"<li[^>]*>(.*?)</li>", ul.group(1) if ul else "", re.S)
         meta = [clean(x) for x in meta if clean(x)]
+        location = meta[0] if meta and "$" not in meta[0] and ":" not in meta[0] else ""
         salary = next((x for x in meta if "$" in x), "")
-        cat = next((x[9:] for x in meta if x.startswith("Category:")), "")
-        dept = next((x[11:] for x in meta if x.startswith("Department:")), "")
+        cat = next((x[9:].strip() for x in meta if x.startswith("Category:")), "")
+        dept = next((x[11:].strip() for x in meta if x.startswith("Department:")), "")
         ends = re.search(r'list-entry-ends">(.*?)</span>', body, re.S)
         posted = re.search(r'list-entry-starts"><span>(.*?)</span>', body, re.S)
         out.append({
@@ -68,7 +80,7 @@ def parse(page_html, slug, name):
             "title": clean(a.group(2)),
             "url": BASE + a.group(1),
             "salary": salary.replace(" - ", " – "),
-            "category": cat, "department": dept,
+            "category": cat, "department": dept, "location": location,
             "closes": clean(ends.group(1)) if ends else "Open until filled",
             "posted": clean(posted.group(1)) if posted else "",
         })
@@ -78,20 +90,21 @@ def parse(page_html, slug, name):
 def collect():
     jobs = []
     for slug, name in AGENCIES.items():
-        page = 1
+        # Sorting by title keeps pages stable; the default order shifts between
+        # requests, so pages overlap and some postings never appear.
         seen = set()
-        while page <= 10:
+        for page in range(1, MAX_PAGES + 1):
             try:
-                h = fetch(f"{BASE}/careers/home/index?agency={slug}&page={page}")
+                h = fetch(f"{BASE}/careers/home/index?agency={slug}&page={page}"
+                          "&sort=PositionTitle&isDescendingSort=false")
             except Exception as e:
-                print(f"! {name}: {e}", file=sys.stderr)
+                print(f"! {name} page {page}: {e}", file=sys.stderr)
                 break
-            items = [j for j in parse(h, slug, name) if j["id"] not in seen]
-            if not items:
+            found = parse(h, slug, name)
+            if not found:
                 break
-            seen.update(j["id"] for j in items)
-            jobs += items
-            page += 1
+            jobs += [j for j in found if j["id"] not in seen]
+            seen.update(j["id"] for j in found)
     return jobs + collect_tmwa() + collect_fernley() + collect_manual()
 
 
@@ -124,7 +137,11 @@ def collect_tmwa():
     return out
 
 
-FAR = re.compile(r"las vegas|henderson|elko|ely|tonopah|winnemucca|pahrump|laughlin|mesquite|battle mountain", re.I)
+# Outside Northern Nevada; checked against the title and the posting's location.
+FAR = re.compile(
+    r"\b(las vegas|henderson|boulder city|indian springs|southern nevada|pahrump|laughlin|mesquite|"
+    r"searchlight|beatty|tonopah|panaca|pioche|caliente|elko|carlin|wells|jackpot|ely|eureka|"
+    r"winnemucca|orovada|battle mountain)\b", re.I)
 
 
 def collect_fernley():
@@ -150,10 +167,15 @@ def collect_fernley():
 def collect_manual():
     """Hand-entered postings (RTC Washoe, TRFMA, TRI-GID, Fallon...) from manual.json."""
     try:
-        data = json.load(open("manual.json", encoding="utf8"))
+        with open("manual.json", encoding="utf8") as f:
+            data = json.load(f)
     except FileNotFoundError:
         return []
     today = datetime.date.today().isoformat()
+    for i, d in enumerate(data, 1):
+        missing = [k for k in ("agency", "title", "url") if not str(d.get(k, "")).strip()]
+        if missing:
+            raise ValueError(f"manual.json entry {i} is missing: {', '.join(missing)}")
     return [{"id": d["url"], "agency": d["agency"], "title": d["title"], "url": d["url"],
              "salary": d.get("salary", ""), "category": "", "department": d.get("department", ""),
              "closes": d.get("closes", "See posting"), "posted": "Added by APWA", "manual": True}
@@ -189,11 +211,13 @@ def monitor_trigid():
         return
     new = {"banner": banner.group(1) if banner else "", "pdfs": pdfs}
     try:
-        old = json.load(open(state_path, encoding="utf8"))
+        with open(state_path, encoding="utf8") as f:
+            old = json.load(f)
     except FileNotFoundError:
         old = None
     os.makedirs("state", exist_ok=True)
-    json.dump(new, open(state_path, "w", encoding="utf8"), indent=2)
+    with open(state_path, "w", encoding="utf8") as f:
+        json.dump(new, f, indent=2)
     if old is not None and old != new:
         lines = ["TRI-GID changed its employment page.", "",
                  f"Banner now: {new['banner'] or '(none)'}", ""]
@@ -202,7 +226,8 @@ def monitor_trigid():
                 lines.append(f"- UPDATED: [{label}]({d['url']})")
         lines += ["", "Review it; if it is an engineering, project management or public works role, add it to manual.json.",
                   "Page: https://www.tri-gid.org/employment"]
-        open("trigid_alert.md", "w", encoding="utf8").write(chr(10).join(lines))
+        with open("trigid_alert.md", "w", encoding="utf8") as f:
+            f.write("\n".join(lines))
         print("TRI-GID changed - alert written")
 
 
@@ -217,7 +242,7 @@ CHECK_DIRECTLY = {
 def wanted(j):
     if j.get("manual"):
         return True
-    if FAR.search(j["title"]):
+    if FAR.search(j["title"] + " " + j.get("location", "")):
         return False
     text = " ".join([j["title"], j["category"], j["department"]])
     if EXCLUDE.search(text):
@@ -232,18 +257,66 @@ def wanted(j):
     return True
 
 
+def pacific_stamp(now=None):
+    """Format a time in US Pacific time (the Action runs in UTC; no tz database needed)."""
+    D = datetime
+    now = now or D.datetime.now(D.timezone.utc)
+    y = now.year
+    mar1, nov1 = D.datetime(y, 3, 1, tzinfo=D.timezone.utc), D.datetime(y, 11, 1, tzinfo=D.timezone.utc)
+    dst_start = mar1 + D.timedelta(days=(6 - mar1.weekday()) % 7 + 7, hours=10)  # 2nd Sun Mar, 2am PST
+    dst_end = nov1 + D.timedelta(days=(6 - nov1.weekday()) % 7, hours=9)        # 1st Sun Nov, 2am PDT
+    offset = -7 if dst_start <= now < dst_end else -8
+    return (now + D.timedelta(hours=offset)).strftime("%b %d, %Y %I:%M %p") + " PT"
+
+
+def safe_url(url):
+    """Only allow http(s) links on the page; anything else (javascript:, data:...) becomes '#'."""
+    url = (url or "").strip()
+    return url if re.match(r"https?://", url, re.I) else "#"
+
+
+KEEP_UPPER = {"NDOT", "NDEP", "DCNR", "DHHS", "DMV", "DPS", "GIS", "CAD", "CIP", "IT", "HR", "UNR",
+              "PE", "P.E.", "B&I", "PUC", "NV", "II", "III", "IV", "VI", "VII"}
+SMALL = {"of", "and", "the", "for", "to", "in", "at", "on", "or", "a", "an"}
+
+
+def tidy(text):
+    """Turn ALL-CAPS titles (common on the State site) into Title Case, keeping acronyms."""
+    if not text or text != text.upper() or not re.search(r"[A-Z]{3}", text):
+        return text
+
+    def word(m):
+        w = m.group(0)
+        if w in KEEP_UPPER:
+            return w
+        low = w.lower()
+        if low in SMALL and m.start() > 0:
+            return low
+        return low[:1].upper() + low[1:]
+    return re.sub(r"[A-Z][A-Z.&']*", word, text)
+
+
 def render(jobs, updated):
+    def sub(j):
+        bits = [tidy(j.get("department", "")), j.get("location", "")]
+        return " · ".join(html.escape(b) for b in bits if b)
+
     rows = "\n".join(
-        f'<tr><td><a href="{html.escape(j["url"])}" target="_blank" rel="noopener">{html.escape(j["title"])}</a>'
-        f'<div class="dept">{html.escape(j["department"])}</div></td>'
-        f'<td data-a="{html.escape(j["agency"])}">{html.escape(j["agency"])}</td>'
-        f'<td>{html.escape(j["salary"])}</td><td>{html.escape(j["closes"])}<div class="dept">{html.escape(j["posted"])}</div></td>'
-        f'<td><a class="apply" href="{html.escape(j["url"])}" target="_blank" rel="noopener">View &amp; Apply</a></td></tr>'
+        f'<tr><td data-l="Position"><a class="title" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
+        f'{html.escape(tidy(j["title"]))}</a><div class="sub">{sub(j)}</div></td>'
+        f'<td data-l="Agency" data-a="{html.escape(j["agency"])}">{html.escape(j["agency"])}</td>'
+        f'<td data-l="Salary">{html.escape(j["salary"]) or "&ndash;"}</td>'
+        f'<td data-l="Closes">{html.escape(j["closes"])}<div class="sub">{html.escape(j["posted"])}</div></td>'
+        f'<td class="act"><a class="apply" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
+        f'View &amp; Apply</a></td></tr>'
         for j in sorted(jobs, key=lambda j: (j["agency"], j["title"])))
-    check = " · ".join(f'<a href="{u}" target="_blank" rel="noopener">{n}</a>' for n, u in CHECK_DIRECTLY.items())
+    check = " · ".join(f'<a href="{html.escape(safe_url(u))}" target="_blank" rel="noopener">{html.escape(n)}</a>'
+                       for n, u in CHECK_DIRECTLY.items())
     names = list(AGENCIES.values()) + ["TMWA", "City of Fernley"]
-    back = f'<a class="back" href="{html.escape(SITE_URL)}">&larr; Back to APWA Northern Nevada</a>' if SITE_URL else ""
+    back = (f'<a class="back" href="{html.escape(safe_url(SITE_URL))}">&larr; Back to APWA Northern Nevada</a>'
+            if SITE_URL else "")
     agencies = "".join(f'<option>{html.escape(n)}</option>' for n in names)
+    n = len(jobs)
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Northern Nevada Public Works &amp; Engineering Jobs | APWA Northern Nevada</title>
@@ -253,34 +326,68 @@ def render(jobs, updated):
 <meta property="og:image" content="{PAGE_URL}northern-nevada-jobs.png"><meta property="og:url" content="{PAGE_URL}">
 <meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Averia+Libre&family=Quicksand:wght@600&display=swap');
-body{{font:15px/1.5 "Averia Libre",Inter,Arial,sans-serif;margin:0;padding:12px;color:#fff;background:#080727}}
-.bar{{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}}
-input,select{{padding:9px;border:1px solid #3b3a6b;border-radius:6px;font:inherit;background:#12113d;color:#fff}}input{{flex:1;min-width:180px}}
-table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px 8px;border-bottom:1px solid #26255a;vertical-align:top}}
-th{{color:#fcf9d9;font:600 13px Quicksand,sans-serif;text-transform:uppercase;letter-spacing:.06em}}
-.dept{{font-size:13px;color:#b9b8d8}}a{{color:#8fb0ff;text-decoration:none}}a:hover{{text-decoration:underline}}
-td:first-child a{{color:#fcf9d9;font:600 16px Quicksand,sans-serif}}
-.apply{{white-space:nowrap;font-weight:600}}
-.back{{display:inline-block;font-size:14px;margin-bottom:14px}}.eyebrow{{color:#8fb0ff;font:600 13px Quicksand,sans-serif;letter-spacing:.2em;text-transform:uppercase}}
-h1{{color:#fcf9d9;font:700 30px/1.2 Quicksand,sans-serif;margin:4px 0 6px}}.intro{{color:#b9b8d8;margin:0 0 16px;max-width:720px}}.foot{{font-size:12px;color:#b9b8d8;margin-top:12px}}
-@media(max-width:640px){{th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4){{display:none}}}}
-</style></head><body>
+@import url('https://fonts.googleapis.com/css2?family=Averia+Libre&family=Quicksand:wght@600;700&display=swap');
+:root{{--ink:#1d1d35;--muted:#55576f;--line:#e4e6ef;--bg:#f5f6fa;--navy:#23307a;--navy-2:#1a245e;--tint:#eef1fb}}
+*{{box-sizing:border-box}}
+body{{font:15px/1.55 "Averia Libre",Inter,Arial,sans-serif;margin:0;color:var(--ink);background:var(--bg)}}
+.wrap{{max-width:1120px;margin:0 auto;padding:24px 20px 40px}}
+a{{color:var(--navy)}}a:hover{{color:var(--navy-2)}}
+a:focus-visible,input:focus-visible,select:focus-visible{{outline:3px solid #8fa3e8;outline-offset:2px}}
+.back{{display:inline-block;font:600 14px Quicksand,sans-serif;text-decoration:none;margin-bottom:18px}}
+.back:hover{{text-decoration:underline}}
+.eyebrow{{color:var(--navy);font:700 12px Quicksand,sans-serif;letter-spacing:.18em;text-transform:uppercase}}
+h1{{font:700 32px/1.2 Quicksand,sans-serif;margin:6px 0 8px;color:var(--ink)}}
+.intro{{color:var(--muted);margin:0 0 22px;max-width:680px}}
+.card{{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 1px 3px rgba(20,24,60,.05)}}
+.bar{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:16px;border-bottom:1px solid var(--line)}}
+input,select{{padding:10px 12px;border:1px solid #cfd3e2;border-radius:8px;font:inherit;background:#fff;color:var(--ink)}}
+input{{flex:1;min-width:200px}}
+.count{{color:var(--muted);font:600 14px Quicksand,sans-serif;margin-left:auto;white-space:nowrap}}
+table{{width:100%;border-collapse:collapse}}
+th,td{{text-align:left;padding:14px 16px;border-bottom:1px solid var(--line);vertical-align:top}}
+tbody tr:last-child td{{border-bottom:0}}
+th{{color:var(--muted);font:700 12px Quicksand,sans-serif;text-transform:uppercase;letter-spacing:.08em;background:#fafbfd}}
+tbody tr:hover{{background:#f8f9fd}}
+.title{{color:var(--ink);font:700 16px/1.35 Quicksand,sans-serif;text-decoration:none}}
+.title:hover{{color:var(--navy);text-decoration:underline}}
+.sub{{font-size:13px;color:var(--muted);margin-top:2px}}
+.act{{text-align:right}}
+.apply{{display:inline-block;white-space:nowrap;font:700 14px Quicksand,sans-serif;text-decoration:none;
+  color:#fff;background:var(--navy);padding:8px 14px;border-radius:999px}}
+.apply:hover{{background:var(--navy-2);color:#fff}}
+.sr{{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+#none{{padding:24px 16px;margin:0;color:var(--muted)}}
+.foot{{font-size:13px;color:var(--muted);margin:18px 2px 0}}
+@media(max-width:720px){{
+  .wrap{{padding:16px 12px 32px}}h1{{font-size:26px}}
+  thead{{display:none}}table,tbody,tr,td{{display:block}}
+  tr{{padding:14px 16px;border-bottom:1px solid var(--line)}}tbody tr:last-child{{border-bottom:0}}
+  td{{border:0;padding:2px 0}}
+  td[data-l=Agency],td[data-l=Salary],td[data-l=Closes]{{font-size:14px}}
+  td[data-l=Agency]::before,td[data-l=Salary]::before,td[data-l=Closes]::before{{content:attr(data-l) ": ";color:var(--muted)}}
+  td[data-l=Closes] .sub{{display:none}}
+  .act{{text-align:left;padding-top:10px}}.count{{margin-left:0}}
+}}
+</style></head><body><main class="wrap">
 {back}<div class="eyebrow">APWA Northern Nevada</div>
 <h1>Public Works &amp; Engineering Jobs</h1>
 <p class="intro">Engineering, inspection, project management and public works openings from agencies across Northern Nevada, updated every Monday. Each listing links to the agency's official posting, where you apply.</p>
-<div class="bar"><input id="q" placeholder="Search jobs (e.g. engineer, inspector)…" aria-label="Search jobs">
-<select id="a" aria-label="Agency"><option value="">All agencies</option>{agencies}</select></div>
-<table><thead><tr><th>Position</th><th>Agency</th><th>Salary</th><th>Closes</th><th></th></tr></thead>
+<div class="card">
+<div class="bar"><input id="q" type="search" placeholder="Search jobs (e.g. engineer, inspector)" aria-label="Search jobs">
+<select id="a" aria-label="Agency"><option value="">All agencies</option>{agencies}</select>
+<span class="count" id="count" aria-live="polite">{n} opening{"" if n == 1 else "s"}</span></div>
+<table><thead><tr><th>Position</th><th>Agency</th><th>Salary</th><th>Closes</th><th><span class="sr">Apply</span></th></tr></thead>
 <tbody id="t">{rows}</tbody></table>
-<p id="none" style="display:none">No matching openings right now.</p>
-<p class="foot">{len(jobs)} openings from City of Reno, City of Sparks, Washoe County, Storey County, Carson City, City of Fernley, State of Nevada (incl. NDOT, NDEP) and TMWA. Updated {updated}.
+<p id="none"{"" if n == 0 else ' style="display:none"'}>No matching openings right now.</p>
+</div>
+<p class="foot">Openings from City of Reno, City of Sparks, Washoe County, Storey County, Carson City, City of Fernley, State of Nevada (incl. NDOT, NDEP) and TMWA. Updated {html.escape(updated)}.
 Listings come from each agency's official job page; apply there.<br>
 Also check directly: {check}</p>
+</main>
 <script>
-const q=document.getElementById('q'),a=document.getElementById('a'),rows=[...document.querySelectorAll('#t tr')];
-function f(){{let n=0;rows.forEach(r=>{{const ok=r.textContent.toLowerCase().includes(q.value.toLowerCase())&&(!a.value||r.children[1].dataset.a===a.value);r.style.display=ok?'':'none';n+=ok}});
-document.getElementById('none').style.display=n?'none':''}}
+const q=document.getElementById('q'),a=document.getElementById('a'),c=document.getElementById('count'),rows=[...document.querySelectorAll('#t tr')];
+function f(){{let n=0;const s=q.value.toLowerCase();rows.forEach(r=>{{const ok=r.textContent.toLowerCase().includes(s)&&(!a.value||r.children[1].dataset.a===a.value);r.style.display=ok?'':'none';n+=ok}});
+c.textContent=n+' opening'+(n===1?'':'s');document.getElementById('none').style.display=n?'none':''}}
 q.oninput=f;a.onchange=f;
 </script></body></html>"""
 
@@ -289,9 +396,11 @@ if __name__ == "__main__":
     monitor_trigid()
     allj = collect()
     jobs = allj if "--all" in sys.argv else [j for j in allj if wanted(j)]
-    stamp = datetime.datetime.now().strftime("%b %d, %Y %I:%M %p")
-    json.dump(jobs, open("jobs.json", "w", encoding="utf8"), indent=2)
-    open("jobs.html", "w", encoding="utf8").write(render(jobs, stamp))
+    stamp = pacific_stamp()
+    with open("jobs.json", "w", encoding="utf8") as f:
+        json.dump(jobs, f, indent=2)
+    with open("jobs.html", "w", encoding="utf8") as f:
+        f.write(render(jobs, stamp))
     print(f"{len(allj)} total postings, {len(jobs)} kept")
     for j in jobs:
         print(f"  [{j['agency']}] {j['title']}  ({j['department']})")

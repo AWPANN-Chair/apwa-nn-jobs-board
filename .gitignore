@@ -1,5 +1,6 @@
 __pycache__/
-jobs.json
-jobs.html
-trigid_alert.md
-run.log
+/jobs.json
+/jobs.html
+/trigid_alert.md
+/run.log
+/sample.html

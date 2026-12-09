@@ -1,0 +1,239 @@
+import os
+import unittest
+from unittest import mock
+
+import jobs
+
+HERE = os.path.dirname(__file__)
+
+
+def fixture(name):
+    with open(os.path.join(HERE, "fixtures", name), encoding="utf8") as f:
+        return f.read()
+
+
+def job(title, department="", category="", agency="Test"):
+    return {"title": title, "department": department, "category": category, "agency": agency}
+
+
+class FilterTests(unittest.TestCase):
+    KEEP = [
+        job("Plans Examiner", "Community Development"),
+        job("Building Inspector II", "Community Development"),
+        job("PROFESSIONAL ENGINEER", "DEPARTMENT OF TRANSPORTATION"),
+        job("ENGINEERING TECHNICIAN 4", "DEPARTMENT OF TRANSPORTATION"),
+        job("PROJECT MANAGER 2 - MECHANICAL ENGINEER (UNCLASSIFIED)", "ADMIN - STATE PUBLIC WORKS DIVISION"),
+        job("Public Works Director", "Public Works"),
+        job("GIS Analyst", "Information Technology"),
+    ]
+    DROP = [
+        job("Sewer Technician 1", "Public Works"),
+        job("Sewer Technician 1, Sewer Technician 2 or Sewer Technician 3", "Public Works"),
+        job("Police Officer", "Police"),
+        job("Office Clerk", "Public Works"),
+        job("Recreation Aide Lead- Sports", "Parks & Recreation"),
+        job("Civil Engineer - Las Vegas", "DEPARTMENT OF TRANSPORTATION"),
+        job("HIGHWAY CONSTRUCTION AID", "DEPARTMENT OF TRANSPORTATION"),
+        job("Logistics Specialist", "Purchasing"),
+    ]
+
+    def test_kept(self):
+        for j in self.KEEP:
+            with self.subTest(title=j["title"]):
+                self.assertTrue(jobs.wanted(j))
+
+    def test_dropped(self):
+        for j in self.DROP:
+            with self.subTest(title=j["title"]):
+                self.assertFalse(jobs.wanted(j))
+
+    def test_far_locations_dropped(self):
+        for loc in ["Las Vegas", "Elko", "Ely", "Winnemucca", "Boulder City", "Indian Springs",
+                    "Southern Nevada", "Beatty", "Orovada", "Carlin"]:
+            with self.subTest(location=loc):
+                self.assertFalse(jobs.wanted({**job("PROFESSIONAL ENGINEER", "DEPARTMENT OF TRANSPORTATION"),
+                                              "location": loc}))
+
+    def test_near_locations_kept(self):
+        for loc in ["Carson City", "Reno", "Sparks", "Reno/Sparks", "Nevada", "Northern Nevada",
+                    "Incline Village", "Fernley", "Fallon", ""]:
+            with self.subTest(location=loc):
+                self.assertTrue(jobs.wanted({**job("PROFESSIONAL ENGINEER", "DEPARTMENT OF TRANSPORTATION"),
+                                             "location": loc}))
+
+    def test_manual_always_kept(self):
+        self.assertTrue(jobs.wanted({**job("Anything"), "manual": True}))
+
+
+class ParserTests(unittest.TestCase):
+    def test_neogov(self):
+        out = jobs.parse(fixture("neogov.html"), "carsoncity", "Carson City")
+        self.assertEqual([j["id"] for j in out], ["111", "222"])
+        pe = out[0]
+        self.assertEqual(pe["title"], "Plans Examiner")
+        self.assertEqual(pe["url"], "https://www.governmentjobs.com/careers/carsoncity/jobs/111/plans-examiner")
+        self.assertEqual(pe["department"], "Community Development")
+        self.assertIn("$33.30", pe["salary"])
+        self.assertEqual(pe["closes"], "Open until filled")
+        self.assertEqual(pe["posted"], "Posted 3 days ago")
+        self.assertEqual(pe["location"], "Carson City, NV")
+        self.assertEqual(out[1]["location"], "")
+        self.assertEqual(out[1]["title"], "Sewer Technician 1 & 2")
+
+    def test_tmwa(self):
+        with mock.patch.object(jobs, "fetch", return_value=fixture("tmwa.html")):
+            out = jobs.collect_tmwa()
+        self.assertEqual([j["title"] for j in out], ["Water Utility Helper", "Senior Engineer"])
+        self.assertEqual(out[1]["url"], "https://jobs.tmwa.com/postings/43")
+        self.assertEqual(out[1]["department"], "Engineering")
+
+    def test_fernley_dedupes_and_skips_description_links(self):
+        with mock.patch.object(jobs, "fetch", return_value=fixture("fernley.html")):
+            out = jobs.collect_fernley()
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["title"], "Associate Planner")
+        self.assertTrue(out[0]["url"].startswith("https://www.cityoffernley.org/Jobs.aspx?"))
+        self.assertIn("&JobID=", out[0]["url"])
+
+    def test_fetch_failure_returns_empty(self):
+        with mock.patch.object(jobs, "fetch", side_effect=OSError("down")), \
+             mock.patch("sys.stderr"):
+            self.assertEqual(jobs.collect_tmwa(), [])
+            self.assertEqual(jobs.collect_fernley(), [])
+
+
+def neogov_page(*ids):
+    return "".join(f'<li class="list-item" data-job-id="{i}"><a href="/careers/x/jobs/{i}/t">Engineer {i}</a>'
+                   f'<ul class="list-meta"><li>Department: Public Works</li></ul></li>' for i in ids)
+
+
+class PaginationTests(unittest.TestCase):
+    def collect_with(self, pages):
+        urls = []
+
+        def fake_fetch(url):
+            urls.append(url)
+            page = int(url.rsplit("page=", 1)[1].split("&")[0])
+            return pages.get(page, "")
+        with mock.patch.object(jobs, "AGENCIES", {"x": "X"}), \
+             mock.patch.object(jobs, "fetch", side_effect=fake_fetch), \
+             mock.patch.object(jobs, "collect_tmwa", return_value=[]), \
+             mock.patch.object(jobs, "collect_fernley", return_value=[]), \
+             mock.patch.object(jobs, "collect_manual", return_value=[]):
+            return jobs.collect(), urls
+
+    def test_overlapping_page_does_not_stop_early_and_dedupes(self):
+        out, _ = self.collect_with({1: neogov_page(1, 2), 2: neogov_page(2), 3: neogov_page(3)})
+        self.assertEqual([j["id"] for j in out], ["1", "2", "3"])
+
+    def test_reads_past_ten_pages(self):
+        out, _ = self.collect_with({p: neogov_page(p) for p in range(1, 36)})
+        self.assertEqual(len(out), 35)
+
+    def test_requests_stable_sort(self):
+        _, urls = self.collect_with({1: neogov_page(1)})
+        self.assertIn("sort=PositionTitle", urls[0])
+
+
+class FetchTests(unittest.TestCase):
+    def test_retries_then_succeeds(self):
+        resp = mock.MagicMock()
+        resp.read.return_value = b"ok"
+        with mock.patch("urllib.request.urlopen", side_effect=[OSError("500"), resp]) as op, \
+             mock.patch("time.sleep"):
+            self.assertEqual(jobs.fetch("https://example.gov"), "ok")
+        self.assertEqual(op.call_count, 2)
+
+
+class SecurityTests(unittest.TestCase):
+    def row(self, **kw):
+        base = {"id": "1", "agency": "A", "title": "T", "url": "https://example.gov/j",
+                "salary": "", "category": "", "department": "", "closes": "", "posted": ""}
+        return {**base, **kw}
+
+    def test_only_http_links(self):
+        for bad in ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "vbscript:x"]:
+            with self.subTest(url=bad):
+                page = jobs.render([self.row(url=bad)], "now")
+                self.assertNotIn(bad.strip().split(":")[0].lower() + ":", page.lower())
+        self.assertIn('href="https://example.gov/j"', jobs.render([self.row()], "now"))
+
+    def test_text_is_escaped(self):
+        page = jobs.render([self.row(title="<script>x()</script>", department='"><img src=x>',
+                                     salary="<b>", closes="<i>", posted="<u>", agency="<a>")], "now")
+        for raw in ["<script>x()", '"><img', "<b>", "<i>", "<u>"]:
+            self.assertNotIn(raw, page)
+
+    def test_manual_entry_missing_field_is_clear_error(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "manual.json"), "w", encoding="utf8") as f:
+                json.dump([{"agency": "RTC Washoe", "title": "Engineer"}], f)
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                with self.assertRaises(ValueError) as ctx:
+                    jobs.collect_manual()
+            finally:
+                os.chdir(cwd)
+        self.assertIn("url", str(ctx.exception))
+
+
+class TimeTests(unittest.TestCase):
+    def utc(self, *a):
+        import datetime
+        return datetime.datetime(*a, tzinfo=datetime.timezone.utc)
+
+    def test_pacific_standard_and_daylight(self):
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 12, 8, 17, 0)), "Dec 08, 2026 09:00 AM PT")
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 7, 6, 17, 0)), "Jul 06, 2026 10:00 AM PT")
+
+    def test_dst_boundaries_2026(self):
+        # DST starts Sun Mar 8 2026 at 2am PST (10:00 UTC); ends Sun Nov 1 2026 at 2am PDT (09:00 UTC)
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 3, 8, 9, 59)), "Mar 08, 2026 01:59 AM PT")
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 3, 8, 10, 0)), "Mar 08, 2026 03:00 AM PT")
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 11, 1, 8, 59)), "Nov 01, 2026 01:59 AM PT")
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 11, 1, 9, 0)), "Nov 01, 2026 01:00 AM PT")
+
+
+class TidyTests(unittest.TestCase):
+    def test_all_caps_become_title_case(self):
+        cases = {
+            "ENGINEERING TECHNICIAN 4": "Engineering Technician 4",
+            "PROJECT MANAGER 2 - MECHANICAL ENGINEER (UNCLASSIFIED)": "Project Manager 2 - Mechanical Engineer (Unclassified)",
+            "PROFESSIONAL ENGINEERING SPECIALIST, P.E.": "Professional Engineering Specialist, P.E.",
+            "STAFF 2 ASSOCIATE ENGINEER- CARSON CITY": "Staff 2 Associate Engineer- Carson City",
+            "DEPARTMENT OF TRANSPORTATION": "Department of Transportation",
+            "DCNR - DIVISION OF WATER RESOURCES": "DCNR - Division of Water Resources",
+            "ADMIN - STATE PUBLIC WORKS DIVISION": "Admin - State Public Works Division",
+            "GIS ANALYST II": "GIS Analyst II",
+            "SUPERVISOR, RIGHT-OF-WAY": "Supervisor, Right-of-Way",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(jobs.tidy(raw), want)
+
+    def test_mixed_case_untouched(self):
+        for t in ["Plans Examiner", "BUILDING INSPECTOR (Intermittent)", "Sewer Technician 1", ""]:
+            self.assertEqual(jobs.tidy(t), t)
+
+    def test_render_uses_tidy(self):
+        page = jobs.render([{"id": "1", "agency": "State of Nevada", "title": "PROFESSIONAL ENGINEER",
+                             "url": "https://x.gov", "salary": "", "category": "",
+                             "department": "DEPARTMENT OF TRANSPORTATION", "closes": "", "posted": ""}], "now")
+        self.assertIn("Professional Engineer", page)
+        self.assertIn("Department of Transportation", page)
+
+
+class RenderTests(unittest.TestCase):
+    def test_renders_rows_and_count(self):
+        rows = [{"id": "1", "agency": "Carson City", "title": "Plans Examiner",
+                 "url": "https://www.governmentjobs.com/x", "salary": "", "category": "",
+                 "department": "", "closes": "", "posted": ""}]
+        page = jobs.render(rows, "Dec 08, 2026")
+        self.assertIn("Plans Examiner", page)
+        self.assertIn("Dec 08, 2026", page)
+
+
+if __name__ == "__main__":
+    unittest.main()
