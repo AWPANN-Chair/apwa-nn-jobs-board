@@ -167,7 +167,8 @@ def collect_fernley():
 def collect_manual():
     """Hand-entered postings (RTC Washoe, TRFMA, TRI-GID, Fallon...) from manual.json."""
     try:
-        data = json.load(open("manual.json", encoding="utf8"))
+        with open("manual.json", encoding="utf8") as f:
+            data = json.load(f)
     except FileNotFoundError:
         return []
     today = datetime.date.today().isoformat()
@@ -210,11 +211,13 @@ def monitor_trigid():
         return
     new = {"banner": banner.group(1) if banner else "", "pdfs": pdfs}
     try:
-        old = json.load(open(state_path, encoding="utf8"))
+        with open(state_path, encoding="utf8") as f:
+            old = json.load(f)
     except FileNotFoundError:
         old = None
     os.makedirs("state", exist_ok=True)
-    json.dump(new, open(state_path, "w", encoding="utf8"), indent=2)
+    with open(state_path, "w", encoding="utf8") as f:
+        json.dump(new, f, indent=2)
     if old is not None and old != new:
         lines = ["TRI-GID changed its employment page.", "",
                  f"Banner now: {new['banner'] or '(none)'}", ""]
@@ -223,7 +226,8 @@ def monitor_trigid():
                 lines.append(f"- UPDATED: [{label}]({d['url']})")
         lines += ["", "Review it; if it is an engineering, project management or public works role, add it to manual.json.",
                   "Page: https://www.tri-gid.org/employment"]
-        open("trigid_alert.md", "w", encoding="utf8").write(chr(10).join(lines))
+        with open("trigid_alert.md", "w", encoding="utf8") as f:
+            f.write("\n".join(lines))
         print("TRI-GID changed - alert written")
 
 
@@ -393,8 +397,10 @@ if __name__ == "__main__":
     allj = collect()
     jobs = allj if "--all" in sys.argv else [j for j in allj if wanted(j)]
     stamp = pacific_stamp()
-    json.dump(jobs, open("jobs.json", "w", encoding="utf8"), indent=2)
-    open("jobs.html", "w", encoding="utf8").write(render(jobs, stamp))
+    with open("jobs.json", "w", encoding="utf8") as f:
+        json.dump(jobs, f, indent=2)
+    with open("jobs.html", "w", encoding="utf8") as f:
+        f.write(render(jobs, stamp))
     print(f"{len(allj)} total postings, {len(jobs)} kept")
     for j in jobs:
         print(f"  [{j['agency']}] {j['title']}  ({j['department']})")
