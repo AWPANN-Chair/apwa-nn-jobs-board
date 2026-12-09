@@ -179,6 +179,23 @@ class SecurityTests(unittest.TestCase):
         self.assertIn("url", str(ctx.exception))
 
 
+class TimeTests(unittest.TestCase):
+    def utc(self, *a):
+        import datetime
+        return datetime.datetime(*a, tzinfo=datetime.timezone.utc)
+
+    def test_pacific_standard_and_daylight(self):
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 12, 8, 17, 0)), "Dec 08, 2026 09:00 AM PT")
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 7, 6, 17, 0)), "Jul 06, 2026 10:00 AM PT")
+
+    def test_dst_boundaries_2026(self):
+        # DST starts Sun Mar 8 2026 at 2am PST (10:00 UTC); ends Sun Nov 1 2026 at 2am PDT (09:00 UTC)
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 3, 8, 9, 59)), "Mar 08, 2026 01:59 AM PT")
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 3, 8, 10, 0)), "Mar 08, 2026 03:00 AM PT")
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 11, 1, 8, 59)), "Nov 01, 2026 01:59 AM PT")
+        self.assertEqual(jobs.pacific_stamp(self.utc(2026, 11, 1, 9, 0)), "Nov 01, 2026 01:00 AM PT")
+
+
 class RenderTests(unittest.TestCase):
     def test_renders_rows_and_count(self):
         rows = [{"id": "1", "agency": "Carson City", "title": "Plans Examiner",

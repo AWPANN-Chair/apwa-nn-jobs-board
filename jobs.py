@@ -253,6 +253,18 @@ def wanted(j):
     return True
 
 
+def pacific_stamp(now=None):
+    """Format a time in US Pacific time (the Action runs in UTC; no tz database needed)."""
+    D = datetime
+    now = now or D.datetime.now(D.timezone.utc)
+    y = now.year
+    mar1, nov1 = D.datetime(y, 3, 1, tzinfo=D.timezone.utc), D.datetime(y, 11, 1, tzinfo=D.timezone.utc)
+    dst_start = mar1 + D.timedelta(days=(6 - mar1.weekday()) % 7 + 7, hours=10)  # 2nd Sun Mar, 2am PST
+    dst_end = nov1 + D.timedelta(days=(6 - nov1.weekday()) % 7, hours=9)        # 1st Sun Nov, 2am PDT
+    offset = -7 if dst_start <= now < dst_end else -8
+    return (now + D.timedelta(hours=offset)).strftime("%b %d, %Y %I:%M %p") + " PT"
+
+
 def safe_url(url):
     """Only allow http(s) links on the page; anything else (javascript:, data:...) becomes '#'."""
     url = (url or "").strip()
@@ -316,7 +328,7 @@ if __name__ == "__main__":
     monitor_trigid()
     allj = collect()
     jobs = allj if "--all" in sys.argv else [j for j in allj if wanted(j)]
-    stamp = datetime.datetime.now().strftime("%b %d, %Y %I:%M %p")
+    stamp = pacific_stamp()
     json.dump(jobs, open("jobs.json", "w", encoding="utf8"), indent=2)
     open("jobs.html", "w", encoding="utf8").write(render(jobs, stamp))
     print(f"{len(allj)} total postings, {len(jobs)} kept")
