@@ -248,7 +248,9 @@ class LogoTests(unittest.TestCase):
     DOCS = os.path.join(os.path.dirname(HERE), "docs")
 
     def test_logo_files_exist_and_are_small_pngs(self):
-        self.assertGreaterEqual(len(jobs.LOGOS), 7)
+        self.assertGreaterEqual(len(jobs.LOGOS), 12)
+        for name in list(jobs.AGENCIES.values()) + ["TMWA", "City of Fernley"]:
+            self.assertIn(name, jobs.LOGOS)
         for agency, rel in jobs.LOGOS.items():
             with self.subTest(agency=agency):
                 path = os.path.join(self.DOCS, rel)
@@ -267,10 +269,11 @@ class AgencyCellTests(unittest.TestCase):
         self.assertIn('<img class="logo" src="logos/reno.png" alt=""', self.page("City of Reno"))
 
     def test_initials_badge_otherwise(self):
-        cases = {"TMWA": "TMWA", "Carson City": "CC", "City of Fernley": "CF", "RTC Washoe": "RTC"}
-        for agency, want in cases.items():
+        for agency, want in {"TMWA": "TMWA", "Carson City": "CC", "City of Fernley": "CF", "RTC Washoe": "RTC"}.items():
+            self.assertEqual(jobs.initials(agency), want)
+        # Every board agency now has a logo, so check the badge with agencies that don't.
+        for agency, want in {"Example Water District": "EWD", "NDEP": "NDEP"}.items():
             with self.subTest(agency=agency):
-                self.assertEqual(jobs.initials(agency), want)
                 self.assertIn(f'<span class="badge" aria-hidden="true">{want}</span>', self.page(agency))
 
 

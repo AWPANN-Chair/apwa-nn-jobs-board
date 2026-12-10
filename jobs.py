@@ -281,7 +281,7 @@ def safe_url(url):
     return url if re.match(r"https?://", url, re.I) else "#"
 
 
-# Agency logos (from each agency's public website), served from docs/logos/.
+# Agency logos (from each agency's public website or supplied by the chapter), served from docs/logos/.
 # Agencies not listed get an initials badge instead.
 LOGOS = {
     "City of Reno": "logos/reno.png",
@@ -291,6 +291,12 @@ LOGOS = {
     "State of Nevada": "logos/nevada.png",
     "TRFMA": "logos/trfma.png",
     "TRI-GID": "logos/trigid.png",
+    # Supplied by the chapter (Dec 2026)
+    "Carson City": "logos/carson.png",
+    "TMWA": "logos/tmwa.png",
+    "City of Fernley": "logos/fernley.png",
+    "RTC Washoe": "logos/rtc.png",
+    "City of Fallon": "logos/fallon.png",
 }
 
 KEEP_UPPER = {"NDOT", "NDEP", "DCNR", "DHHS", "DMV", "DPS", "GIS", "CAD", "CIP", "IT", "HR", "UNR",
