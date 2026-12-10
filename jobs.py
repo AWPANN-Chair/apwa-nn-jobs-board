@@ -24,7 +24,7 @@ UA = {"User-Agent": "Mozilla/5.0 (APWA jobs board)", "X-Requested-With": "XMLHtt
 INCLUDE = re.compile(
     r"engineer|public works|surveyor|survey tech|inspector|inspection|"
     r"construction manage|project manage|capital project|traffic|transportation|"
-    r"stormwater|storm water|wastewater|water (utility|resource|quality|system)|"
+    r"stormwater|storm water|wastewater|water treatment|treatment plant|solid waste|recycling|landfill|water (utility|resource|quality|system)|"
     r"utilit(y|ies)|street|road|fleet|facilit|maintenance (superintendent|supervisor|manager)|"
     r"\bgis\b|cad |drafter|planner|plans examiner|code enforcement|environmental|"
     r"right[- ]of[- ]way|asset manage|cip\b|program manager|superintendent", re.I)
@@ -32,12 +32,12 @@ INCLUDE = re.compile(
 TRADE = re.compile(
     r"\b(laborer|equipment operator|maintenance worker|operator|mechanic|"
     r"technician|welder|carpenter|painter|electrician|plumber|groundskeeper|"
-    r"driver|custodian|aide?|assistant|helper)\b", re.I)
+    r"driver|custodian|aide?|assistant|helper|worker)\b", re.I)
 # Titles the chapter has asked to leave off the board, whatever their department.
 TITLE_EXCLUDE = re.compile(
     r"auto body|\bpilot\b|commercial vehicle|economist|elevator|"
     r"\bit manager\b|facility supervisor|highway maintenance supervisor", re.I)
-KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage", re.I)
+KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage|treatment|plant operator|\bcad\b|drafter", re.I)
 EXCLUDE = re.compile(
     r"police|investigator|psycholog|health|wildlife|biolog|boiler|apprais|fleet service|agricultur|corrections|correctional|fire\b|firefighter|dispatcher|deputy|sheriff|nurse|librar|recreation|"
     r"attorney|clerk|judge|court|social work|juvenile|detention|paramedic|"

@@ -25,6 +25,18 @@ class FilterTests(unittest.TestCase):
         job("PROJECT MANAGER 2 - MECHANICAL ENGINEER (UNCLASSIFIED)", "ADMIN - STATE PUBLIC WORKS DIVISION"),
         job("Public Works Director", "Public Works"),
         job("GIS Analyst", "Information Technology"),
+        # Broader public works roles the chapter asked to include (Dec 2026)
+        job("Water Treatment Plant Operator II", "Utilities"),
+        job("Wastewater Treatment Operator III", "Public Works"),
+        job("Water Plant Operator Apprentice (In-House Apprenticeship)", "Water Operations"),
+        job("Utility Maintenance Supervisor", "Public Works"),
+        job("Streets Maintenance Superintendent", "Public Works"),
+        job("Fleet Manager", "Public Works"),
+        job("Facilities Manager", "Community Services Department"),
+        job("Solid Waste Program Coordinator", "Public Works"),
+        job("Stormwater Program Specialist", "Community Services Department"),
+        job("Survey Technician II", "Public Works"),
+        job("CAD Technician", "Engineering"),
         # Right-of-way roles are kept at the chapter's request (Dec 2026)
         job("RIGHT-OF-WAY AGENT 2", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
         job("SENIOR RIGHT-OF-WAY AGENT", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
@@ -51,6 +63,10 @@ class FilterTests(unittest.TestCase):
         job("SAFETY ASSOCIATE, ELEVATOR - UNDERFILL", "B&I - INDUSTRIAL RELATIONS DIVISION",
             "Code Enforcement / Public Safety / Investigative / Safety"),
         job("Water Utility Helper", "Distribution"),
+        # Entry-level labor stays off the board
+        job("Maintenance Worker II", "Public Works"),
+        job("Equipment Operator I", "Public Works"),
+        job("Utility Worker", "Public Works"),
     ]
 
     def test_kept(self):
