@@ -225,6 +225,20 @@ class TidyTests(unittest.TestCase):
         self.assertIn("Department of Transportation", page)
 
 
+class LogoTests(unittest.TestCase):
+    DOCS = os.path.join(os.path.dirname(HERE), "docs")
+
+    def test_logo_files_exist_and_are_small_pngs(self):
+        self.assertGreaterEqual(len(jobs.LOGOS), 7)
+        for agency, rel in jobs.LOGOS.items():
+            with self.subTest(agency=agency):
+                path = os.path.join(self.DOCS, rel)
+                self.assertTrue(os.path.isfile(path), path)
+                with open(path, "rb") as f:
+                    self.assertEqual(f.read(8), b"\x89PNG\r\n\x1a\n")
+                self.assertLess(os.path.getsize(path), 40 * 1024)
+
+
 class RenderTests(unittest.TestCase):
     def test_renders_rows_and_count(self):
         rows = [{"id": "1", "agency": "Carson City", "title": "Plans Examiner",
