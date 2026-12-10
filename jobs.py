@@ -330,8 +330,7 @@ LOGOS = {
     "NDOT": "logos/ndot.png",
     "NDEP": "logos/ndep.png",
     "State Public Works Division": "logos/nvpw.png",
-    # No logo supplied yet; uses the state seal
-    "Division of Water Resources": "logos/nevada.png",
+    "Division of Water Resources": "logos/ndep.png",   # chapter's choice: DWR uses the NDEP logo
 }
 
 # Department-specific logos, keyed by (agency, word in the NEOGOV "Department:" field).

@@ -431,7 +431,7 @@ class DivisionTests(unittest.TestCase):
         self.assertEqual(jobs.LOGOS["NDOT"], "logos/ndot.png")
         self.assertEqual(jobs.LOGOS["NDEP"], "logos/ndep.png")
         self.assertEqual(jobs.LOGOS["State Public Works Division"], "logos/nvpw.png")
-        self.assertEqual(jobs.LOGOS["Division of Water Resources"], "logos/nevada.png")
+        self.assertEqual(jobs.LOGOS["Division of Water Resources"], "logos/ndep.png")
 
 
 class RenderTests(unittest.TestCase):
