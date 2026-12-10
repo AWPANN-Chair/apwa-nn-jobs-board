@@ -25,6 +25,23 @@ class FilterTests(unittest.TestCase):
         job("PROJECT MANAGER 2 - MECHANICAL ENGINEER (UNCLASSIFIED)", "ADMIN - STATE PUBLIC WORKS DIVISION"),
         job("Public Works Director", "Public Works"),
         job("GIS Analyst", "Information Technology"),
+        # Broader public works roles the chapter asked to include (Dec 2026)
+        job("Water Treatment Plant Operator II", "Utilities"),
+        job("Wastewater Treatment Operator III", "Public Works"),
+        job("Water Plant Operator Apprentice (In-House Apprenticeship)", "Water Operations"),
+        job("Utility Maintenance Supervisor", "Public Works"),
+        job("Streets Maintenance Superintendent", "Public Works"),
+        job("Fleet Manager", "Public Works"),
+        job("Facilities Manager", "Community Services Department"),
+        job("Solid Waste Program Coordinator", "Public Works"),
+        job("Stormwater Program Specialist", "Community Services Department"),
+        job("Survey Technician II", "Public Works"),
+        job("CAD Technician", "Engineering"),
+        # Right-of-way roles are kept at the chapter's request (Dec 2026)
+        job("RIGHT-OF-WAY AGENT 2", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
+        job("SENIOR RIGHT-OF-WAY AGENT", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
+        job("SUPERVISOR, RIGHT-OF-WAY", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
+        job("SUPERVISOR, RIGHT-OF-WAY SURVEY SERVICES", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
     ]
     DROP = [
         job("Sewer Technician 1", "Public Works"),
@@ -35,6 +52,21 @@ class FilterTests(unittest.TestCase):
         job("Civil Engineer - Las Vegas", "DEPARTMENT OF TRANSPORTATION"),
         job("HIGHWAY CONSTRUCTION AID", "DEPARTMENT OF TRANSPORTATION"),
         job("Logistics Specialist", "Purchasing"),
+        # Removed at the chapter's request (Dec 2026), with their real departments/categories
+        job("AUTO BODY WORKER - SPARKS", "DEPARTMENT OF TRANSPORTATION", "Transportation / Automotive"),
+        job("CHIEF PILOT - UNCLASSIFIED", "DEPARTMENT OF TRANSPORTATION", "Transportation / Airports"),
+        job("COMMERCIAL VEHICLE SAFETY INSPECTOR", "DPS - HIGHWAY PATROL", "Code Enforcement / Public Safety / Automotive"),
+        job("FACILITY SUPERVISOR 3", "DCNR - PARKS DIVISION", "Facility Management"),
+        job("HIGHWAY MAINTENANCE SUPERVISOR 1 ( FERNLEY )", "DEPARTMENT OF TRANSPORTATION", "Construction Maintenance"),
+        job("IT MANAGER 3", "DEPARTMENT OF TRANSPORTATION", "IT and Computers / Transportation"),
+        job("REGULATORY ECONOMIST - UNCLASSIFIED", "PUBLIC UTILITIES COMMISSION", "Economic Development / Research"),
+        job("SAFETY ASSOCIATE, ELEVATOR - UNDERFILL", "B&I - INDUSTRIAL RELATIONS DIVISION",
+            "Code Enforcement / Public Safety / Investigative / Safety"),
+        job("Water Utility Helper", "Distribution"),
+        # Entry-level labor stays off the board
+        job("Maintenance Worker II", "Public Works"),
+        job("Equipment Operator I", "Public Works"),
+        job("Utility Worker", "Public Works"),
     ]
 
     def test_kept(self):
@@ -161,8 +193,11 @@ class SecurityTests(unittest.TestCase):
     def test_text_is_escaped(self):
         page = jobs.render([self.row(title="<script>x()</script>", department='"><img src=x>',
                                      salary="<b>", closes="<i>", posted="<u>", agency="<a>")], "now")
-        for raw in ["<script>x()", '"><img', "<b>", "<i>", "<u>"]:
+        # Full payloads: the page's own markup legitimately contains fragments like '"><img class="logo"'.
+        for raw in ["<script>x()</script>", '"><img src=x>', "<b>", "<i>", "<u>", "<a>"]:
             self.assertNotIn(raw, page)
+        for escaped in ["&lt;script&gt;x()&lt;/script&gt;", "&quot;&gt;&lt;img src=x&gt;", "&lt;b&gt;"]:
+            self.assertIn(escaped, page)
 
     def test_manual_entry_missing_field_is_clear_error(self):
         import json, tempfile
@@ -223,6 +258,88 @@ class TidyTests(unittest.TestCase):
                              "department": "DEPARTMENT OF TRANSPORTATION", "closes": "", "posted": ""}], "now")
         self.assertIn("Professional Engineer", page)
         self.assertIn("Department of Transportation", page)
+
+
+class LogoTests(unittest.TestCase):
+    DOCS = os.path.join(os.path.dirname(HERE), "docs")
+
+    def test_logo_files_exist_and_are_small_pngs(self):
+        self.assertGreaterEqual(len(jobs.LOGOS), 12)
+        for name in list(jobs.AGENCIES.values()) + ["TMWA", "City of Fernley"]:
+            self.assertIn(name, jobs.LOGOS)
+        for agency, rel in jobs.LOGOS.items():
+            with self.subTest(agency=agency):
+                path = os.path.join(self.DOCS, rel)
+                self.assertTrue(os.path.isfile(path), path)
+                with open(path, "rb") as f:
+                    self.assertEqual(f.read(8), b"\x89PNG\r\n\x1a\n")
+                self.assertLess(os.path.getsize(path), 40 * 1024)
+
+
+class AgencyCellTests(unittest.TestCase):
+    def page(self, agency):
+        return jobs.render([{"id": "1", "agency": agency, "title": "Engineer", "url": "https://x.gov",
+                             "salary": "", "category": "", "department": "", "closes": "", "posted": ""}], "now")
+
+    def test_logo_for_known_agency(self):
+        self.assertIn('<img class="logo" src="logos/reno.png" alt=""', self.page("City of Reno"))
+
+    def test_initials_badge_otherwise(self):
+        for agency, want in {"TMWA": "TMWA", "Carson City": "CC", "City of Fernley": "CF", "RTC Washoe": "RTC"}.items():
+            self.assertEqual(jobs.initials(agency), want)
+        # Every board agency now has a logo, so check the badge with agencies that don't.
+        for agency, want in {"Example Water District": "EWD", "NDEP": "NDEP"}.items():
+            with self.subTest(agency=agency):
+                self.assertIn(f'<span class="badge" aria-hidden="true">{want}</span>', self.page(agency))
+
+
+class DetailFormatTests(unittest.TestCase):
+    def test_salary(self):
+        cases = {
+            "Full-Time – $60,447.60 – $89,324.64 Annually": ("$60,448 – $89,325 / yr", "Full-Time"),
+            "FULL-TIME – $33.30 – $46.62 Hourly": ("$33.30 – $46.62 / hr", "Full-Time"),
+            "Unclassified Full-Time – $138,385.00 Annually": ("$138,385 / yr", "Unclassified Full-Time"),
+            "Intermittent – $39.28 – $51.08 Hourly": ("$39.28 – $51.08 / hr", "Intermittent"),
+            "$26.71 Full-Time": ("$26.71", "Full-Time"),
+            "": ("", ""),
+            "Depends on experience": ("Depends on experience", ""),
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(jobs.format_salary(raw), want)
+
+    def test_posted(self):
+        cases = {"Posted more than 30 days ago": ("30+ days ago", False), "Posted 5 days ago": ("5 days ago", True),
+                 "Posted 1 day ago": ("1 day ago", True), "Posted 1 week ago": ("1 week ago", True),
+                 "Posted 2 weeks ago": ("2 weeks ago", False), "Posted today": ("today", True),
+                 "Added by APWA": ("Added by APWA", False), "": ("", False)}
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(jobs.format_posted(raw), want)
+
+    def test_closing_soon(self):
+        for c in ["Closes in 1 day", "Closes in 2 days", "Closes in 1 week", "Closes today"]:
+            self.assertTrue(jobs.closing_soon(c), c)
+        for c in ["Closes in 3 weeks", "Continuous", "Open until filled", "01/31/2027", ""]:
+            self.assertFalse(jobs.closing_soon(c), c)
+
+    def test_render_shows_new_and_soon(self):
+        page = jobs.render([{"id": "1", "agency": "A", "title": "Engineer", "url": "https://x.gov",
+                             "salary": "Full-Time – $60,447.60 – $89,324.64 Annually", "category": "",
+                             "department": "", "closes": "Closes in 2 days", "posted": "Posted 3 days ago"}], "now")
+        self.assertIn('<span class="new">New</span>', page)
+        self.assertIn('class="soon"', page)
+        self.assertIn("$60,448 – $89,325 / yr", page)
+
+
+class HeaderTests(unittest.TestCase):
+    def test_hero_and_agency_strip(self):
+        page = jobs.render([], "now")
+        self.assertIn('<header class="hero">', page)
+        strip = page.split('<ul class="from"', 1)[1].split("</ul>", 1)[0]
+        for name in list(jobs.AGENCIES.values()) + ["TMWA", "City of Fernley"]:
+            self.assertIn(f"<span>{name}</span>", strip)
+        self.assertIn('src="logos/nevada.png"', strip)
 
 
 class RenderTests(unittest.TestCase):

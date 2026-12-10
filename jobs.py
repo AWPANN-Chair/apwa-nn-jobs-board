@@ -24,7 +24,7 @@ UA = {"User-Agent": "Mozilla/5.0 (APWA jobs board)", "X-Requested-With": "XMLHtt
 INCLUDE = re.compile(
     r"engineer|public works|surveyor|survey tech|inspector|inspection|"
     r"construction manage|project manage|capital project|traffic|transportation|"
-    r"stormwater|storm water|wastewater|water (utility|resource|quality|system)|"
+    r"stormwater|storm water|wastewater|water treatment|treatment plant|plant operator|solid waste|recycling|landfill|water (utility|resource|quality|system)|"
     r"utilit(y|ies)|street|road|fleet|facilit|maintenance (superintendent|supervisor|manager)|"
     r"\bgis\b|cad |drafter|planner|plans examiner|code enforcement|environmental|"
     r"right[- ]of[- ]way|asset manage|cip\b|program manager|superintendent", re.I)
@@ -32,8 +32,12 @@ INCLUDE = re.compile(
 TRADE = re.compile(
     r"\b(laborer|equipment operator|maintenance worker|operator|mechanic|"
     r"technician|welder|carpenter|painter|electrician|plumber|groundskeeper|"
-    r"driver|custodian|aide?|assistant)\b", re.I)
-KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage", re.I)
+    r"driver|custodian|aide?|assistant|helper|worker)\b", re.I)
+# Titles the chapter has asked to leave off the board, whatever their department.
+TITLE_EXCLUDE = re.compile(
+    r"auto body|\bpilot\b|commercial vehicle|economist|elevator|"
+    r"\bit manager\b|facility supervisor|highway maintenance supervisor", re.I)
+KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage|treatment|plant operator|\bcad\b|drafter", re.I)
 EXCLUDE = re.compile(
     r"police|investigator|psycholog|health|wildlife|biolog|boiler|apprais|fleet service|agricultur|corrections|correctional|fire\b|firefighter|dispatcher|deputy|sheriff|nurse|librar|recreation|"
     r"attorney|clerk|judge|court|social work|juvenile|detention|paramedic|"
@@ -244,6 +248,8 @@ def wanted(j):
         return True
     if FAR.search(j["title"] + " " + j.get("location", "")):
         return False
+    if TITLE_EXCLUDE.search(j["title"]):
+        return False
     text = " ".join([j["title"], j["category"], j["department"]])
     if EXCLUDE.search(text):
         return False
@@ -275,6 +281,24 @@ def safe_url(url):
     return url if re.match(r"https?://", url, re.I) else "#"
 
 
+# Agency logos (from each agency's public website or supplied by the chapter), served from docs/logos/.
+# Agencies not listed get an initials badge instead.
+LOGOS = {
+    "City of Reno": "logos/reno.png",
+    "City of Sparks": "logos/sparks.png",
+    "Washoe County": "logos/washoe.png",
+    "Storey County": "logos/storey.png",
+    "State of Nevada": "logos/nevada.png",
+    "TRFMA": "logos/trfma.png",
+    "TRI-GID": "logos/trigid.png",
+    # Supplied by the chapter (Dec 2026)
+    "Carson City": "logos/carson.png",
+    "TMWA": "logos/tmwa.png",
+    "City of Fernley": "logos/fernley.png",
+    "RTC Washoe": "logos/rtc.png",
+    "City of Fallon": "logos/fallon.png",
+}
+
 KEEP_UPPER = {"NDOT", "NDEP", "DCNR", "DHHS", "DMV", "DPS", "GIS", "CAD", "CIP", "IT", "HR", "UNR",
               "PE", "P.E.", "B&I", "PUC", "NV", "II", "III", "IV", "VI", "VII"}
 SMALL = {"of", "and", "the", "for", "to", "in", "at", "on", "or", "a", "an"}
@@ -296,17 +320,86 @@ def tidy(text):
     return re.sub(r"[A-Z][A-Z.&']*", word, text)
 
 
+UNITS = {"annually": "/ yr", "yearly": "/ yr", "hourly": "/ hr", "monthly": "/ mo", "biweekly": "/ 2 wks"}
+
+
+def format_salary(raw):
+    """'Full-Time – $60,447.60 – $89,324.64 Annually' -> ('$60,448 – $89,325 / yr', 'Full-Time')."""
+    amounts = re.findall(r"\$\s?([\d,]+(?:\.\d+)?)", raw or "")
+    if not amounts:
+        return (raw or "").strip(), ""
+    unit_word = re.search(r"\b(annually|yearly|hourly|monthly|biweekly)\b", raw, re.I)
+    unit = UNITS[unit_word.group(1).lower()] if unit_word else ""
+
+    def money(a):
+        v = float(a.replace(",", ""))
+        return f"${v:,.2f}" if unit in ("/ hr", "") and v < 1000 else f"${int(v + 0.5):,}"
+    pay = " – ".join(money(a) for a in amounts[:2]) + (f" {unit}" if unit else "")
+    kind = re.sub(r"\$\s?[\d,]+(?:\.\d+)?|\b(annually|yearly|hourly|monthly|biweekly)\b", "", raw, flags=re.I)
+    kind = re.sub(r"\s*[–-]\s*(?=[–-]|$)|^\s*[–-]\s*", "", kind)
+    kind = re.sub(r"\s+", " ", kind).strip(" –-")
+    return pay, tidy(kind)
+
+
+def format_posted(raw):
+    """('Posted 5 days ago') -> ('5 days ago', True); second value marks postings from the last week."""
+    text = (raw or "").strip()
+    short = re.sub(r"^Posted\s+", "", text)
+    short = re.sub(r"^more than (\d+) days ago$", r"\1+ days ago", short)
+    days = re.match(r"(\d+) days? ago$", short)
+    new = short in ("today", "yesterday", "1 week ago") or bool(days and int(days.group(1)) <= 7)
+    return short, new
+
+
+def closing_soon(closes):
+    c = (closes or "").lower()
+    m = re.match(r"closes in (\d+) days?$", c)
+    return c in ("closes today", "closes tomorrow", "closes in 1 week") or bool(m and int(m.group(1)) <= 7)
+
+
+def initials(name):
+    """Short badge text for agencies without a logo: an acronym in the name, else word initials."""
+    words = [w for w in re.split(r"[\s-]+", name) if w]
+    acr = next((w for w in words if len(w) >= 2 and w.isupper()), None)
+    if acr:
+        return acr[:4]
+    return "".join(w[0].upper() for w in words if w.lower() not in SMALL)[:3]
+
+
+def agency_mark(name):
+    if name in LOGOS:
+        return f'<img class="logo" src="{html.escape(LOGOS[name])}" alt="" loading="lazy">'
+    return f'<span class="badge" aria-hidden="true">{html.escape(initials(name))}</span>'
+
+
 def render(jobs, updated):
     def sub(j):
         bits = [tidy(j.get("department", "")), j.get("location", "")]
         return " · ".join(html.escape(b) for b in bits if b)
 
+    def salary_cell(j):
+        pay, kind = format_salary(j["salary"])
+        if not pay:
+            return "&ndash;"
+        return f'<div class="pay">{html.escape(pay)}</div>' + (f'<div class="sub">{html.escape(kind)}</div>' if kind else "")
+
+    def closes_cell(j):
+        posted, new = format_posted(j["posted"])
+        soon = ' class="soon"' if closing_soon(j["closes"]) else ""
+        return (f'<span{soon}>{html.escape(j["closes"])}</span>'
+                + (f'<div class="sub">{html.escape(posted)}</div>' if posted else ""))
+
+    def is_new(j):
+        return format_posted(j["posted"])[1]
+
     rows = "\n".join(
         f'<tr><td data-l="Position"><a class="title" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
-        f'{html.escape(tidy(j["title"]))}</a><div class="sub">{sub(j)}</div></td>'
-        f'<td data-l="Agency" data-a="{html.escape(j["agency"])}">{html.escape(j["agency"])}</td>'
-        f'<td data-l="Salary">{html.escape(j["salary"]) or "&ndash;"}</td>'
-        f'<td data-l="Closes">{html.escape(j["closes"])}<div class="sub">{html.escape(j["posted"])}</div></td>'
+        f'{html.escape(tidy(j["title"]))}</a>{"<span class=\"new\">New</span>" if is_new(j) else ""}'
+        f'<div class="sub">{sub(j)}</div></td>'
+        f'<td data-l="Agency" data-a="{html.escape(j["agency"])}"><div class="ag">{agency_mark(j["agency"])}'
+        f'<span>{html.escape(j["agency"])}</span></div></td>'
+        f'<td data-l="Salary">{salary_cell(j)}</td>'
+        f'<td data-l="Closes">{closes_cell(j)}</td>'
         f'<td class="act"><a class="apply" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
         f'View &amp; Apply</a></td></tr>'
         for j in sorted(jobs, key=lambda j: (j["agency"], j["title"])))
@@ -316,6 +409,8 @@ def render(jobs, updated):
     back = (f'<a class="back" href="{html.escape(safe_url(SITE_URL))}">&larr; Back to APWA Northern Nevada</a>'
             if SITE_URL else "")
     agencies = "".join(f'<option>{html.escape(n)}</option>' for n in names)
+    strip = "".join(f'<li><button type="button" data-a="{html.escape(n)}" aria-pressed="false">{agency_mark(n)}'
+                    f'<span>{html.escape(n)}</span></button></li>' for n in names)
     n = len(jobs)
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -331,6 +426,18 @@ def render(jobs, updated):
 *{{box-sizing:border-box}}
 body{{font:15px/1.55 "Averia Libre",Inter,Arial,sans-serif;margin:0;color:var(--ink);background:var(--bg)}}
 .wrap{{max-width:1120px;margin:0 auto;padding:24px 20px 40px}}
+.hero{{position:relative;overflow:hidden;background:linear-gradient(180deg,#fff 0%,#f5f6fa 100%);border-bottom:1px solid var(--line)}}
+.peaks{{position:absolute;left:0;bottom:0;width:100%;height:90px;pointer-events:none;opacity:.8}}
+.hero-in{{position:relative;padding-bottom:44px}}
+.from-label{{color:var(--muted);font:700 11px Quicksand,sans-serif;letter-spacing:.14em;text-transform:uppercase;margin:4px 0 10px}}
+.from{{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}}
+.from button{{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.9);border:1px solid var(--line);cursor:pointer;
+  border-radius:999px;padding:4px 12px 4px 5px;font:600 13px Quicksand,sans-serif;color:var(--ink)}}
+.from button:hover{{border-color:#b9c2e6;background:#fff}}
+.from button[aria-pressed=true]{{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy) inset;background:var(--tint)}}
+.from button:focus-visible{{outline:3px solid #8fa3e8;outline-offset:2px}}
+.from .logo{{height:24px;max-width:56px}}.from .badge{{min-width:24px;height:24px;font-size:10px;border-radius:999px}}
+main.wrap{{padding-top:24px}}
 a{{color:var(--navy)}}a:hover{{color:var(--navy-2)}}
 a:focus-visible,input:focus-visible,select:focus-visible{{outline:3px solid #8fa3e8;outline-offset:2px}}
 .back{{display:inline-block;font:600 14px Quicksand,sans-serif;text-decoration:none;margin-bottom:18px}}
@@ -352,6 +459,14 @@ tbody tr:hover{{background:#f8f9fd}}
 .title:hover{{color:var(--navy);text-decoration:underline}}
 .sub{{font-size:13px;color:var(--muted);margin-top:2px}}
 .act{{text-align:right}}
+.pay{{font-variant-numeric:tabular-nums;white-space:nowrap}}
+.new{{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:#e3f4ea;color:#145c32;
+  font:700 11px/1.6 Quicksand,sans-serif;letter-spacing:.04em;vertical-align:2px}}
+.soon{{color:#9a4a00;font-weight:600}}
+.ag{{display:flex;align-items:center;gap:10px;line-height:1.3}}
+.logo{{height:30px;width:auto;max-width:68px;object-fit:contain;flex:none}}
+.badge{{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 6px;
+  border-radius:8px;background:var(--tint);color:var(--navy);font:700 11px Quicksand,sans-serif;letter-spacing:.04em}}
 .apply{{display:inline-block;white-space:nowrap;font:700 14px Quicksand,sans-serif;text-decoration:none;
   color:#fff;background:var(--navy);padding:8px 14px;border-radius:999px}}
 .apply:hover{{background:var(--navy-2);color:#fff}}
@@ -359,19 +474,31 @@ tbody tr:hover{{background:#f8f9fd}}
 #none{{padding:24px 16px;margin:0;color:var(--muted)}}
 .foot{{font-size:13px;color:var(--muted);margin:18px 2px 0}}
 @media(max-width:720px){{
-  .wrap{{padding:16px 12px 32px}}h1{{font-size:26px}}
+  .wrap{{padding:16px 12px 32px}}h1{{font-size:26px}}.hero-in{{padding-bottom:20px}}
+  .from button{{font-size:12px;padding:3px 10px 3px 4px}}.peaks{{height:60px}}.hero-in{{padding-bottom:34px}}
   thead{{display:none}}table,tbody,tr,td{{display:block}}
   tr{{padding:14px 16px;border-bottom:1px solid var(--line)}}tbody tr:last-child{{border-bottom:0}}
   td{{border:0;padding:2px 0}}
   td[data-l=Agency],td[data-l=Salary],td[data-l=Closes]{{font-size:14px}}
-  td[data-l=Agency]::before,td[data-l=Salary]::before,td[data-l=Closes]::before{{content:attr(data-l) ": ";color:var(--muted)}}
+  td[data-l=Closes]::before{{content:attr(data-l) ": ";color:var(--muted)}}
+  td[data-l=Salary] div{{display:inline}}td[data-l=Salary] .sub::before{{content:" · "}}
+  td[data-l=Agency]{{margin:6px 0 4px}}
   td[data-l=Closes] .sub{{display:none}}
   .act{{text-align:left;padding-top:10px}}.count{{margin-left:0}}
 }}
-</style></head><body><main class="wrap">
+</style></head><body>
+<header class="hero"><svg class="peaks" viewBox="0 0 1200 220" preserveAspectRatio="none" aria-hidden="true">
+<path d="M0 210 L140 120 L230 165 L360 60 L470 150 L560 95 L700 180 L820 80 L930 150 L1040 70 L1200 170" fill="none" stroke="#c9d1ee" stroke-width="2"/>
+<path d="M0 220 L180 170 L300 200 L450 140 L600 205 L760 150 L900 200 L1060 130 L1200 190" fill="none" stroke="#dde2f4" stroke-width="2"/>
+<path d="M360 60 L340 78 M360 60 L382 80 M820 80 L800 98 M820 80 L842 100 M1040 70 L1020 88 M1040 70 L1062 90" stroke="#c9d1ee" stroke-width="2"/>
+</svg><div class="wrap hero-in">
 {back}<div class="eyebrow">APWA Northern Nevada</div>
 <h1>Public Works &amp; Engineering Jobs</h1>
 <p class="intro">Engineering, inspection, project management and public works openings from agencies across Northern Nevada, updated every Monday. Each listing links to the agency's official posting, where you apply.</p>
+<div class="from-label">Jobs from</div>
+<ul class="from" aria-label="Agencies included">{strip}</ul>
+</div></header>
+<main class="wrap">
 <div class="card">
 <div class="bar"><input id="q" type="search" placeholder="Search jobs (e.g. engineer, inspector)" aria-label="Search jobs">
 <select id="a" aria-label="Agency"><option value="">All agencies</option>{agencies}</select>
@@ -388,7 +515,10 @@ Also check directly: {check}</p>
 const q=document.getElementById('q'),a=document.getElementById('a'),c=document.getElementById('count'),rows=[...document.querySelectorAll('#t tr')];
 function f(){{let n=0;const s=q.value.toLowerCase();rows.forEach(r=>{{const ok=r.textContent.toLowerCase().includes(s)&&(!a.value||r.children[1].dataset.a===a.value);r.style.display=ok?'':'none';n+=ok}});
 c.textContent=n+' opening'+(n===1?'':'s');document.getElementById('none').style.display=n?'none':''}}
-q.oninput=f;a.onchange=f;
+const pills=[...document.querySelectorAll('.from button')];
+function sync(){{pills.forEach(p=>p.setAttribute('aria-pressed',String(p.dataset.a===a.value)))}}
+pills.forEach(p=>p.onclick=()=>{{a.value=a.value===p.dataset.a?'':p.dataset.a;sync();f();document.querySelector('.card').scrollIntoView({{behavior:'smooth',block:'start'}})}});
+q.oninput=f;a.onchange=()=>{{sync();f()}};
 </script></body></html>"""
 
 
