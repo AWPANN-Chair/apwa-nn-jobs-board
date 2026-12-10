@@ -255,6 +255,45 @@ class AgencyCellTests(unittest.TestCase):
                 self.assertIn(f'<span class="badge" aria-hidden="true">{want}</span>', self.page(agency))
 
 
+class DetailFormatTests(unittest.TestCase):
+    def test_salary(self):
+        cases = {
+            "Full-Time – $60,447.60 – $89,324.64 Annually": ("$60,448 – $89,325 / yr", "Full-Time"),
+            "FULL-TIME – $33.30 – $46.62 Hourly": ("$33.30 – $46.62 / hr", "Full-Time"),
+            "Unclassified Full-Time – $138,385.00 Annually": ("$138,385 / yr", "Unclassified Full-Time"),
+            "Intermittent – $39.28 – $51.08 Hourly": ("$39.28 – $51.08 / hr", "Intermittent"),
+            "$26.71 Full-Time": ("$26.71", "Full-Time"),
+            "": ("", ""),
+            "Depends on experience": ("Depends on experience", ""),
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(jobs.format_salary(raw), want)
+
+    def test_posted(self):
+        cases = {"Posted more than 30 days ago": ("30+ days ago", False), "Posted 5 days ago": ("5 days ago", True),
+                 "Posted 1 day ago": ("1 day ago", True), "Posted 1 week ago": ("1 week ago", True),
+                 "Posted 2 weeks ago": ("2 weeks ago", False), "Posted today": ("today", True),
+                 "Added by APWA": ("Added by APWA", False), "": ("", False)}
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(jobs.format_posted(raw), want)
+
+    def test_closing_soon(self):
+        for c in ["Closes in 1 day", "Closes in 2 days", "Closes in 1 week", "Closes today"]:
+            self.assertTrue(jobs.closing_soon(c), c)
+        for c in ["Closes in 3 weeks", "Continuous", "Open until filled", "01/31/2027", ""]:
+            self.assertFalse(jobs.closing_soon(c), c)
+
+    def test_render_shows_new_and_soon(self):
+        page = jobs.render([{"id": "1", "agency": "A", "title": "Engineer", "url": "https://x.gov",
+                             "salary": "Full-Time – $60,447.60 – $89,324.64 Annually", "category": "",
+                             "department": "", "closes": "Closes in 2 days", "posted": "Posted 3 days ago"}], "now")
+        self.assertIn('<span class="new">New</span>', page)
+        self.assertIn('class="soon"', page)
+        self.assertIn("$60,448 – $89,325 / yr", page)
+
+
 class RenderTests(unittest.TestCase):
     def test_renders_rows_and_count(self):
         rows = [{"id": "1", "agency": "Carson City", "title": "Plans Examiner",

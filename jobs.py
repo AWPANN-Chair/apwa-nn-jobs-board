@@ -308,6 +308,43 @@ def tidy(text):
     return re.sub(r"[A-Z][A-Z.&']*", word, text)
 
 
+UNITS = {"annually": "/ yr", "yearly": "/ yr", "hourly": "/ hr", "monthly": "/ mo", "biweekly": "/ 2 wks"}
+
+
+def format_salary(raw):
+    """'Full-Time – $60,447.60 – $89,324.64 Annually' -> ('$60,448 – $89,325 / yr', 'Full-Time')."""
+    amounts = re.findall(r"\$\s?([\d,]+(?:\.\d+)?)", raw or "")
+    if not amounts:
+        return (raw or "").strip(), ""
+    unit_word = re.search(r"\b(annually|yearly|hourly|monthly|biweekly)\b", raw, re.I)
+    unit = UNITS[unit_word.group(1).lower()] if unit_word else ""
+
+    def money(a):
+        v = float(a.replace(",", ""))
+        return f"${v:,.2f}" if unit in ("/ hr", "") and v < 1000 else f"${int(v + 0.5):,}"
+    pay = " – ".join(money(a) for a in amounts[:2]) + (f" {unit}" if unit else "")
+    kind = re.sub(r"\$\s?[\d,]+(?:\.\d+)?|\b(annually|yearly|hourly|monthly|biweekly)\b", "", raw, flags=re.I)
+    kind = re.sub(r"\s*[–-]\s*(?=[–-]|$)|^\s*[–-]\s*", "", kind)
+    kind = re.sub(r"\s+", " ", kind).strip(" –-")
+    return pay, tidy(kind)
+
+
+def format_posted(raw):
+    """('Posted 5 days ago') -> ('5 days ago', True); second value marks postings from the last week."""
+    text = (raw or "").strip()
+    short = re.sub(r"^Posted\s+", "", text)
+    short = re.sub(r"^more than (\d+) days ago$", r"\1+ days ago", short)
+    days = re.match(r"(\d+) days? ago$", short)
+    new = short in ("today", "yesterday", "1 week ago") or bool(days and int(days.group(1)) <= 7)
+    return short, new
+
+
+def closing_soon(closes):
+    c = (closes or "").lower()
+    m = re.match(r"closes in (\d+) days?$", c)
+    return c in ("closes today", "closes tomorrow", "closes in 1 week") or bool(m and int(m.group(1)) <= 7)
+
+
 def initials(name):
     """Short badge text for agencies without a logo: an acronym in the name, else word initials."""
     words = [w for w in re.split(r"[\s-]+", name) if w]
@@ -328,13 +365,29 @@ def render(jobs, updated):
         bits = [tidy(j.get("department", "")), j.get("location", "")]
         return " · ".join(html.escape(b) for b in bits if b)
 
+    def salary_cell(j):
+        pay, kind = format_salary(j["salary"])
+        if not pay:
+            return "&ndash;"
+        return f'<div class="pay">{html.escape(pay)}</div>' + (f'<div class="sub">{html.escape(kind)}</div>' if kind else "")
+
+    def closes_cell(j):
+        posted, new = format_posted(j["posted"])
+        soon = ' class="soon"' if closing_soon(j["closes"]) else ""
+        return (f'<span{soon}>{html.escape(j["closes"])}</span>'
+                + (f'<div class="sub">{html.escape(posted)}</div>' if posted else ""))
+
+    def is_new(j):
+        return format_posted(j["posted"])[1]
+
     rows = "\n".join(
         f'<tr><td data-l="Position"><a class="title" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
-        f'{html.escape(tidy(j["title"]))}</a><div class="sub">{sub(j)}</div></td>'
+        f'{html.escape(tidy(j["title"]))}</a>{"<span class=\"new\">New</span>" if is_new(j) else ""}'
+        f'<div class="sub">{sub(j)}</div></td>'
         f'<td data-l="Agency" data-a="{html.escape(j["agency"])}"><div class="ag">{agency_mark(j["agency"])}'
         f'<span>{html.escape(j["agency"])}</span></div></td>'
-        f'<td data-l="Salary">{html.escape(j["salary"]) or "&ndash;"}</td>'
-        f'<td data-l="Closes">{html.escape(j["closes"])}<div class="sub">{html.escape(j["posted"])}</div></td>'
+        f'<td data-l="Salary">{salary_cell(j)}</td>'
+        f'<td data-l="Closes">{closes_cell(j)}</td>'
         f'<td class="act"><a class="apply" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
         f'View &amp; Apply</a></td></tr>'
         for j in sorted(jobs, key=lambda j: (j["agency"], j["title"])))
@@ -380,6 +433,10 @@ tbody tr:hover{{background:#f8f9fd}}
 .title:hover{{color:var(--navy);text-decoration:underline}}
 .sub{{font-size:13px;color:var(--muted);margin-top:2px}}
 .act{{text-align:right}}
+.pay{{font-variant-numeric:tabular-nums;white-space:nowrap}}
+.new{{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:#e3f4ea;color:#145c32;
+  font:700 11px/1.6 Quicksand,sans-serif;letter-spacing:.04em;vertical-align:2px}}
+.soon{{color:#9a4a00;font-weight:600}}
 .ag{{display:flex;align-items:center;gap:10px;line-height:1.3}}
 .logo{{height:30px;width:auto;max-width:68px;object-fit:contain;flex:none}}
 .badge{{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 6px;
@@ -396,7 +453,8 @@ tbody tr:hover{{background:#f8f9fd}}
   tr{{padding:14px 16px;border-bottom:1px solid var(--line)}}tbody tr:last-child{{border-bottom:0}}
   td{{border:0;padding:2px 0}}
   td[data-l=Agency],td[data-l=Salary],td[data-l=Closes]{{font-size:14px}}
-  td[data-l=Salary]::before,td[data-l=Closes]::before{{content:attr(data-l) ": ";color:var(--muted)}}
+  td[data-l=Closes]::before{{content:attr(data-l) ": ";color:var(--muted)}}
+  td[data-l=Salary] div{{display:inline}}td[data-l=Salary] .sub::before{{content:" · "}}
   td[data-l=Agency]{{margin:6px 0 4px}}
   td[data-l=Closes] .sub{{display:none}}
   .act{{text-align:left;padding-top:10px}}.count{{margin-left:0}}
