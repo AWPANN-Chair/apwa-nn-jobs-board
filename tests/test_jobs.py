@@ -162,6 +162,12 @@ class PaginationTests(unittest.TestCase):
         out, _ = self.collect_with({p: neogov_page(p) for p in range(1, 36)})
         self.assertEqual(len(out), 35)
 
+    def test_pauses_between_pages(self):
+        with mock.patch("time.sleep") as sl:
+            self.collect_with({1: neogov_page(1), 2: neogov_page(2)})
+        self.assertGreaterEqual(sl.call_count, 2)
+        self.assertTrue(all(c.args[0] >= jobs.PAGE_DELAY for c in sl.call_args_list))
+
     def test_requests_stable_sort(self):
         _, urls = self.collect_with({1: neogov_page(1)})
         self.assertIn("sort=PositionTitle", urls[0])
