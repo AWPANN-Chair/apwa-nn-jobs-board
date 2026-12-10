@@ -35,7 +35,7 @@ TRADE = re.compile(
     r"driver|custodian|aide?|assistant|helper)\b", re.I)
 # Titles the chapter has asked to leave off the board, whatever their department.
 TITLE_EXCLUDE = re.compile(
-    r"auto body|\bpilot\b|commercial vehicle|economist|elevator|right[- ]of[- ]way agent|"
+    r"auto body|\bpilot\b|commercial vehicle|economist|elevator|"
     r"\bit manager\b|facility supervisor|highway maintenance supervisor", re.I)
 KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage", re.I)
 EXCLUDE = re.compile(

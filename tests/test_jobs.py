@@ -25,6 +25,11 @@ class FilterTests(unittest.TestCase):
         job("PROJECT MANAGER 2 - MECHANICAL ENGINEER (UNCLASSIFIED)", "ADMIN - STATE PUBLIC WORKS DIVISION"),
         job("Public Works Director", "Public Works"),
         job("GIS Analyst", "Information Technology"),
+        # Right-of-way roles are kept at the chapter's request (Dec 2026)
+        job("RIGHT-OF-WAY AGENT 2", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
+        job("SENIOR RIGHT-OF-WAY AGENT", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
+        job("SUPERVISOR, RIGHT-OF-WAY", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
+        job("SUPERVISOR, RIGHT-OF-WAY SURVEY SERVICES", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
     ]
     DROP = [
         job("Sewer Technician 1", "Public Works"),
@@ -43,10 +48,8 @@ class FilterTests(unittest.TestCase):
         job("HIGHWAY MAINTENANCE SUPERVISOR 1 ( FERNLEY )", "DEPARTMENT OF TRANSPORTATION", "Construction Maintenance"),
         job("IT MANAGER 3", "DEPARTMENT OF TRANSPORTATION", "IT and Computers / Transportation"),
         job("REGULATORY ECONOMIST - UNCLASSIFIED", "PUBLIC UTILITIES COMMISSION", "Economic Development / Research"),
-        job("RIGHT-OF-WAY AGENT 2", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
         job("SAFETY ASSOCIATE, ELEVATOR - UNDERFILL", "B&I - INDUSTRIAL RELATIONS DIVISION",
             "Code Enforcement / Public Safety / Investigative / Safety"),
-        job("SENIOR RIGHT-OF-WAY AGENT", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
         job("Water Utility Helper", "Distribution"),
     ]
 
