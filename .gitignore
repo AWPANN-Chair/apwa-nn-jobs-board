@@ -5,3 +5,6 @@ __pycache__/
 /run.log
 /sample.html
 /docs/sample.html
+/err.log
+/test.log
+/failure.md
