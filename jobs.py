@@ -44,16 +44,19 @@ EXCLUDE = re.compile(
     r"voluntary demotion|eligib(le|ility) list|interest list", re.I)
 
 
-def fetch(url, tries=3):
+INCOMPLETE = []   # sources that failed this run; the page is not published when any did
+
+
+def fetch(url, tries=4):
     """GET a page, retrying briefly on errors (NEOGOV sometimes returns a 500)."""
     for attempt in range(tries):
         try:
             req = urllib.request.Request(url, headers=UA)
-            return urllib.request.urlopen(req, timeout=30).read().decode("utf8", "replace")
+            return urllib.request.urlopen(req, timeout=45).read().decode("utf8", "replace")
         except Exception:
             if attempt == tries - 1:
                 raise
-            time.sleep(2 * (attempt + 1))
+            time.sleep(5 * (attempt + 1))
 
 
 def clean(s):
@@ -92,6 +95,7 @@ def parse(page_html, slug, name):
 
 
 def collect():
+    INCOMPLETE.clear()
     jobs = []
     for slug, name in AGENCIES.items():
         # Sorting by title keeps pages stable; the default order shifts between
@@ -103,13 +107,34 @@ def collect():
                           "&sort=PositionTitle&isDescendingSort=false")
             except Exception as e:
                 print(f"! {name} page {page}: {e}", file=sys.stderr)
+                INCOMPLETE.append(name)
                 break
             found = parse(h, slug, name)
+            if slug == "nv":
+                for j in found:
+                    j["agency"] = state_division(j["department"])
             if not found:
                 break
             jobs += [j for j in found if j["id"] not in seen]
             seen.update(j["id"] for j in found)
     return jobs + collect_tmwa() + collect_fernley() + collect_manual()
+
+
+# State of Nevada postings are labelled by division when the department says which one.
+STATE_DIVISIONS = [
+    ("transportation", "NDOT"),
+    ("environmental protection", "NDEP"),
+    ("water resources", "Division of Water Resources"),
+    ("state public works", "State Public Works Division"),
+]
+MANUAL_AGENCIES = ["RTC Washoe", "TRFMA", "TRI-GID", "City of Fallon"]
+BOARD_AGENCIES = (["City of Reno", "City of Sparks", "Washoe County", "Carson City", "Storey County", "State of Nevada"]
+                  + [name for _, name in STATE_DIVISIONS] + ["TMWA", "City of Fernley"] + MANUAL_AGENCIES)
+
+
+def state_division(department):
+    d = (department or "").lower()
+    return next((name for word, name in STATE_DIVISIONS if word in d), "State of Nevada")
 
 
 LEAD = re.compile(r"director|manager|administrator|superintendent|supervisor|coordinator|chief|deputy", re.I)
@@ -125,6 +150,7 @@ def collect_tmwa():
         h = fetch(TMWA_URL)
     except Exception as e:
         print(f"! TMWA: {e}", file=sys.stderr)
+        INCOMPLETE.append("TMWA")
         return out
     for row in re.findall(r"<tr class=\"(?:odd|even)row\">(.*?)</tr>", h, re.S):
         cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
@@ -155,6 +181,7 @@ def collect_fernley():
         h = fetch("https://www.cityoffernley.org/Jobs.aspx")
     except Exception as e:
         print(f"! Fernley: {e}", file=sys.stderr)
+        INCOMPLETE.append("City of Fernley")
         return out
     for href, text in re.findall(r'<a [^>]*href="(/Jobs\.aspx\?[^"]*JobID=[^"]+)"[^>]*>(.*?)</a>', h, re.S):
         title = clean(text)
@@ -297,6 +324,11 @@ LOGOS = {
     "City of Fernley": "logos/fernley.png",
     "RTC Washoe": "logos/rtc.png",
     "City of Fallon": "logos/fallon.png",
+    "NDOT": "logos/ndot.png",
+    "NDEP": "logos/ndep.png",
+    "State Public Works Division": "logos/nvpw.png",
+    # No logo supplied yet; uses the state seal
+    "Division of Water Resources": "logos/nevada.png",
 }
 
 # Department-specific logos, keyed by (agency, word in the NEOGOV "Department:" field).
@@ -412,7 +444,7 @@ def render(jobs, updated):
         for j in sorted(jobs, key=lambda j: (j["agency"], j["title"])))
     check = " · ".join(f'<a href="{html.escape(safe_url(u))}" target="_blank" rel="noopener">{html.escape(n)}</a>'
                        for n, u in CHECK_DIRECTLY.items())
-    names = list(AGENCIES.values()) + ["TMWA", "City of Fernley"]
+    names = BOARD_AGENCIES
     back = (f'<a class="back" href="{html.escape(safe_url(SITE_URL))}">&larr; Back to APWA Northern Nevada</a>'
             if SITE_URL else "")
     agencies = "".join(f'<option>{html.escape(n)}</option>' for n in names)
@@ -482,7 +514,8 @@ tbody tr:hover{{background:#f8f9fd}}
 .foot{{font-size:13px;color:var(--muted);margin:18px 2px 0}}
 @media(max-width:720px){{
   .wrap{{padding:16px 12px 32px}}h1{{font-size:26px}}.hero-in{{padding-bottom:20px}}
-  .from button{{font-size:12px;padding:3px 10px 3px 4px}}.peaks{{height:60px}}.hero-in{{padding-bottom:34px}}
+  .from{{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;margin-right:-12px;scrollbar-width:thin}}
+  .from button{{font-size:12px;padding:3px 10px 3px 4px;white-space:nowrap}}.peaks{{height:60px}}.hero-in{{padding-bottom:34px}}
   thead{{display:none}}table,tbody,tr,td{{display:block}}
   tr{{padding:14px 16px;border-bottom:1px solid var(--line)}}tbody tr:last-child{{border-bottom:0}}
   td{{border:0;padding:2px 0}}
@@ -514,7 +547,7 @@ tbody tr:hover{{background:#f8f9fd}}
 <tbody id="t">{rows}</tbody></table>
 <p id="none"{"" if n == 0 else ' style="display:none"'}>No matching openings right now.</p>
 </div>
-<p class="foot">Openings from City of Reno, City of Sparks, Washoe County, Storey County, Carson City, City of Fernley, State of Nevada (incl. NDOT, NDEP) and TMWA. Updated {html.escape(updated)}.
+<p class="foot">Openings from City of Reno, City of Sparks, Washoe County, Carson City, Storey County, the State of Nevada (incl. NDOT, NDEP, Division of Water Resources and State Public Works Division), TMWA and City of Fernley, plus postings the chapter adds for RTC Washoe, TRFMA, TRI-GID and City of Fallon. Updated {html.escape(updated)}.
 Listings come from each agency's official job page; apply there.<br>
 Also check directly: {check}</p>
 </main>
@@ -532,6 +565,9 @@ q.oninput=f;a.onchange=()=>{{sync();f()}};
 if __name__ == "__main__":
     monitor_trigid()
     allj = collect()
+    if INCOMPLETE:
+        print(f"! Incomplete fetch from: {', '.join(INCOMPLETE)}; not writing the page", file=sys.stderr)
+        sys.exit(2)
     jobs = allj if "--all" in sys.argv else [j for j in allj if wanted(j)]
     stamp = pacific_stamp()
     with open("jobs.json", "w", encoding="utf8") as f:

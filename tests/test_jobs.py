@@ -167,6 +167,38 @@ class PaginationTests(unittest.TestCase):
         self.assertIn("sort=PositionTitle", urls[0])
 
 
+class IncompleteFetchTests(unittest.TestCase):
+    def test_failed_page_marks_agency_incomplete(self):
+        def fake_fetch(url):
+            if "page=1&" in url:
+                return neogov_page(1)
+            raise OSError("timed out")
+        with mock.patch.object(jobs, "AGENCIES", {"nv": "State of Nevada"}), \
+             mock.patch.object(jobs, "fetch", side_effect=fake_fetch), \
+             mock.patch.object(jobs, "collect_tmwa", return_value=[]), \
+             mock.patch.object(jobs, "collect_fernley", return_value=[]), \
+             mock.patch.object(jobs, "collect_manual", return_value=[]), \
+             mock.patch("sys.stderr"):
+            jobs.collect()
+        self.assertIn("State of Nevada", jobs.INCOMPLETE)
+
+    def test_complete_run_has_no_incomplete(self):
+        with mock.patch.object(jobs, "AGENCIES", {"x": "X"}), \
+             mock.patch.object(jobs, "fetch", side_effect=lambda u: neogov_page(1) if "page=1&" in u else ""), \
+             mock.patch.object(jobs, "collect_tmwa", return_value=[]), \
+             mock.patch.object(jobs, "collect_fernley", return_value=[]), \
+             mock.patch.object(jobs, "collect_manual", return_value=[]):
+            jobs.collect()
+        self.assertEqual(jobs.INCOMPLETE, [])
+
+    def test_source_failures_are_recorded(self):
+        with mock.patch.object(jobs, "fetch", side_effect=OSError("down")), mock.patch("sys.stderr"):
+            jobs.INCOMPLETE.clear()
+            jobs.collect_tmwa()
+            jobs.collect_fernley()
+        self.assertEqual(jobs.INCOMPLETE, ["TMWA", "City of Fernley"])
+
+
 class FetchTests(unittest.TestCase):
     def test_retries_then_succeeds(self):
         resp = mock.MagicMock()
@@ -288,7 +320,7 @@ class AgencyCellTests(unittest.TestCase):
         for agency, want in {"TMWA": "TMWA", "Carson City": "CC", "City of Fernley": "CF", "RTC Washoe": "RTC"}.items():
             self.assertEqual(jobs.initials(agency), want)
         # Every board agency now has a logo, so check the badge with agencies that don't.
-        for agency, want in {"Example Water District": "EWD", "NDEP": "NDEP"}.items():
+        for agency, want in {"Example Water District": "EWD", "Incline Village GID": "GID"}.items():
             with self.subTest(agency=agency):
                 self.assertIn(f'<span class="badge" aria-hidden="true">{want}</span>', self.page(agency))
 
@@ -337,8 +369,11 @@ class HeaderTests(unittest.TestCase):
         page = jobs.render([], "now")
         self.assertIn('<header class="hero">', page)
         strip = page.split('<ul class="from"', 1)[1].split("</ul>", 1)[0]
-        for name in list(jobs.AGENCIES.values()) + ["TMWA", "City of Fernley"]:
+        for name in jobs.BOARD_AGENCIES:
             self.assertIn(f"<span>{name}</span>", strip)
+        for name in ["NDOT", "NDEP", "RTC Washoe", "TRFMA", "TRI-GID", "City of Fallon"]:
+            self.assertIn(name, jobs.BOARD_AGENCIES)
+            self.assertIn(f"<option>{name}</option>", page)
         self.assertIn('src="logos/nevada.png"', strip)
 
 
@@ -359,6 +394,34 @@ class DepartmentLogoTests(unittest.TestCase):
     def test_department_logo_file_exists(self):
         for rel in jobs.DEPT_LOGOS.values():
             self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(HERE), "docs", rel)))
+
+
+class DivisionTests(unittest.TestCase):
+    def test_state_jobs_labelled_by_division(self):
+        cases = {"DEPARTMENT OF TRANSPORTATION": "NDOT", "DCNR - ENVIRONMENTAL PROTECTION": "NDEP",
+                 "DCNR - DIVISION OF WATER RESOURCES": "Division of Water Resources",
+                 "ADMIN - STATE PUBLIC WORKS DIVISION": "State Public Works Division",
+                 "DCNR - PARKS DIVISION": "State of Nevada", "": "State of Nevada"}
+        for dept, want in cases.items():
+            with self.subTest(dept=dept):
+                self.assertEqual(jobs.state_division(dept), want)
+
+    def test_collect_relabels_state_jobs_only(self):
+        page = ('<li class="list-item" data-job-id="9"><a href="/careers/nv/jobs/9/x">PROFESSIONAL ENGINEER</a>'
+                '<ul class="list-meta"><li>Carson City</li><li>Department: DEPARTMENT OF TRANSPORTATION</li></ul></li>')
+        with mock.patch.object(jobs, "AGENCIES", {"nv": "State of Nevada", "carsoncity": "Carson City"}), \
+             mock.patch.object(jobs, "fetch", side_effect=lambda u: page if "page=1" in u else ""), \
+             mock.patch.object(jobs, "collect_tmwa", return_value=[]), \
+             mock.patch.object(jobs, "collect_fernley", return_value=[]), \
+             mock.patch.object(jobs, "collect_manual", return_value=[]):
+            out = jobs.collect()
+        self.assertEqual([j["agency"] for j in out], ["NDOT", "Carson City"])
+
+    def test_division_logos(self):
+        self.assertEqual(jobs.LOGOS["NDOT"], "logos/ndot.png")
+        self.assertEqual(jobs.LOGOS["NDEP"], "logos/ndep.png")
+        self.assertEqual(jobs.LOGOS["State Public Works Division"], "logos/nvpw.png")
+        self.assertEqual(jobs.LOGOS["Division of Water Resources"], "logos/nevada.png")
 
 
 class RenderTests(unittest.TestCase):
