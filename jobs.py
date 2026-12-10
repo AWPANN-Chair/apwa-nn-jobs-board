@@ -24,7 +24,7 @@ UA = {"User-Agent": "Mozilla/5.0 (APWA jobs board)", "X-Requested-With": "XMLHtt
 INCLUDE = re.compile(
     r"engineer|public works|surveyor|survey tech|inspector|inspection|"
     r"construction manage|project manage|capital project|traffic|transportation|"
-    r"stormwater|storm water|wastewater|water treatment|treatment plant|solid waste|recycling|landfill|water (utility|resource|quality|system)|"
+    r"stormwater|storm water|wastewater|water treatment|treatment plant|plant operator|solid waste|recycling|landfill|water (utility|resource|quality|system)|"
     r"utilit(y|ies)|street|road|fleet|facilit|maintenance (superintendent|supervisor|manager)|"
     r"\bgis\b|cad |drafter|planner|plans examiner|code enforcement|environmental|"
     r"right[- ]of[- ]way|asset manage|cip\b|program manager|superintendent", re.I)
