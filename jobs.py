@@ -299,6 +299,11 @@ LOGOS = {
     "City of Fallon": "logos/fallon.png",
 }
 
+# Department-specific logos, keyed by (agency, word in the NEOGOV "Department:" field).
+DEPT_LOGOS = {
+    ("Carson City", "public works"): "logos/carson-pw.png",
+}
+
 KEEP_UPPER = {"NDOT", "NDEP", "DCNR", "DHHS", "DMV", "DPS", "GIS", "CAD", "CIP", "IT", "HR", "UNR",
               "PE", "P.E.", "B&I", "PUC", "NV", "II", "III", "IV", "VI", "VII"}
 SMALL = {"of", "and", "the", "for", "to", "in", "at", "on", "or", "a", "an"}
@@ -366,9 +371,11 @@ def initials(name):
     return "".join(w[0].upper() for w in words if w.lower() not in SMALL)[:3]
 
 
-def agency_mark(name):
-    if name in LOGOS:
-        return f'<img class="logo" src="{html.escape(LOGOS[name])}" alt="" loading="lazy">'
+def agency_mark(name, department=""):
+    logo = next((path for (agency, word), path in DEPT_LOGOS.items()
+                 if agency == name and word in (department or "").lower()), LOGOS.get(name))
+    if logo:
+        return f'<img class="logo" src="{html.escape(logo)}" alt="" loading="lazy">'
     return f'<span class="badge" aria-hidden="true">{html.escape(initials(name))}</span>'
 
 
@@ -396,7 +403,7 @@ def render(jobs, updated):
         f'<tr><td data-l="Position"><a class="title" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
         f'{html.escape(tidy(j["title"]))}</a>{"<span class=\"new\">New</span>" if is_new(j) else ""}'
         f'<div class="sub">{sub(j)}</div></td>'
-        f'<td data-l="Agency" data-a="{html.escape(j["agency"])}"><div class="ag">{agency_mark(j["agency"])}'
+        f'<td data-l="Agency" data-a="{html.escape(j["agency"])}"><div class="ag">{agency_mark(j["agency"], j.get("department", ""))}'
         f'<span>{html.escape(j["agency"])}</span></div></td>'
         f'<td data-l="Salary">{salary_cell(j)}</td>'
         f'<td data-l="Closes">{closes_cell(j)}</td>'
@@ -436,7 +443,7 @@ body{{font:15px/1.55 "Averia Libre",Inter,Arial,sans-serif;margin:0;color:var(--
 .from button:hover{{border-color:#b9c2e6;background:#fff}}
 .from button[aria-pressed=true]{{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy) inset;background:var(--tint)}}
 .from button:focus-visible{{outline:3px solid #8fa3e8;outline-offset:2px}}
-.from .logo{{height:24px;max-width:56px}}.from .badge{{min-width:24px;height:24px;font-size:10px;border-radius:999px}}
+.from .logo{{height:32px;max-width:80px}}.from .badge{{min-width:32px;height:32px;font-size:10px;border-radius:999px}}
 main.wrap{{padding-top:24px}}
 a{{color:var(--navy)}}a:hover{{color:var(--navy-2)}}
 a:focus-visible,input:focus-visible,select:focus-visible{{outline:3px solid #8fa3e8;outline-offset:2px}}
@@ -464,8 +471,8 @@ tbody tr:hover{{background:#f8f9fd}}
   font:700 11px/1.6 Quicksand,sans-serif;letter-spacing:.04em;vertical-align:2px}}
 .soon{{color:#9a4a00;font-weight:600}}
 .ag{{display:flex;align-items:center;gap:10px;line-height:1.3}}
-.logo{{height:30px;width:auto;max-width:68px;object-fit:contain;flex:none}}
-.badge{{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 6px;
+.logo{{height:36px;width:auto;max-width:84px;object-fit:contain;flex:none}}
+.badge{{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:36px;padding:0 6px;
   border-radius:8px;background:var(--tint);color:var(--navy);font:700 11px Quicksand,sans-serif;letter-spacing:.04em}}
 .apply{{display:inline-block;white-space:nowrap;font:700 14px Quicksand,sans-serif;text-decoration:none;
   color:#fff;background:var(--navy);padding:8px 14px;border-radius:999px}}

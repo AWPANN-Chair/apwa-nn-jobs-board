@@ -342,6 +342,25 @@ class HeaderTests(unittest.TestCase):
         self.assertIn('src="logos/nevada.png"', strip)
 
 
+class DepartmentLogoTests(unittest.TestCase):
+    def page(self, department):
+        return jobs.render([{"id": "1", "agency": "Carson City", "title": "Engineer", "url": "https://x.gov", "salary": "",
+                             "category": "", "department": department, "closes": "", "posted": ""}], "now")
+
+    def test_carson_public_works_gets_its_own_logo(self):
+        row = self.page("Public Works").split('<tbody id="t">', 1)[1]
+        self.assertIn('src="logos/carson-pw.png"', row)
+
+    def test_other_carson_departments_use_city_seal(self):
+        row = self.page("Community Development").split('<tbody id="t">', 1)[1]
+        self.assertIn('src="logos/carson.png"', row)
+        self.assertNotIn("carson-pw", row)
+
+    def test_department_logo_file_exists(self):
+        for rel in jobs.DEPT_LOGOS.values():
+            self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(HERE), "docs", rel)))
+
+
 class RenderTests(unittest.TestCase):
     def test_renders_rows_and_count(self):
         rows = [{"id": "1", "agency": "Carson City", "title": "Plans Examiner",
