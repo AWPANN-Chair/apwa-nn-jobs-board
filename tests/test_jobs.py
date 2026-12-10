@@ -140,7 +140,7 @@ def neogov_page(*ids):
 
 
 class PaginationTests(unittest.TestCase):
-    def collect_with(self, pages):
+    def collect_with(self, pages, delay=0):
         urls = []
 
         def fake_fetch(url):
@@ -148,6 +148,7 @@ class PaginationTests(unittest.TestCase):
             page = int(url.rsplit("page=", 1)[1].split("&")[0])
             return pages.get(page, "")
         with mock.patch.object(jobs, "AGENCIES", {"x": "X"}), \
+             mock.patch.object(jobs, "PAGE_DELAY", delay), \
              mock.patch.object(jobs, "fetch", side_effect=fake_fetch), \
              mock.patch.object(jobs, "collect_tmwa", return_value=[]), \
              mock.patch.object(jobs, "collect_fernley", return_value=[]), \
@@ -164,9 +165,9 @@ class PaginationTests(unittest.TestCase):
 
     def test_pauses_between_pages(self):
         with mock.patch("time.sleep") as sl:
-            self.collect_with({1: neogov_page(1), 2: neogov_page(2)})
+            self.collect_with({1: neogov_page(1), 2: neogov_page(2)}, delay=1.0)
         self.assertGreaterEqual(sl.call_count, 2)
-        self.assertTrue(all(c.args[0] >= jobs.PAGE_DELAY for c in sl.call_args_list))
+        self.assertTrue(all(c.args[0] >= 1.0 for c in sl.call_args_list))
 
     def test_requests_stable_sort(self):
         _, urls = self.collect_with({1: neogov_page(1)})
@@ -180,6 +181,7 @@ class IncompleteFetchTests(unittest.TestCase):
                 return neogov_page(1)
             raise OSError("timed out")
         with mock.patch.object(jobs, "AGENCIES", {"nv": "State of Nevada"}), \
+             mock.patch.object(jobs, "PAGE_DELAY", 0), \
              mock.patch.object(jobs, "fetch", side_effect=fake_fetch), \
              mock.patch.object(jobs, "collect_tmwa", return_value=[]), \
              mock.patch.object(jobs, "collect_fernley", return_value=[]), \
@@ -190,6 +192,7 @@ class IncompleteFetchTests(unittest.TestCase):
 
     def test_complete_run_has_no_incomplete(self):
         with mock.patch.object(jobs, "AGENCIES", {"x": "X"}), \
+             mock.patch.object(jobs, "PAGE_DELAY", 0), \
              mock.patch.object(jobs, "fetch", side_effect=lambda u: neogov_page(1) if "page=1&" in u else ""), \
              mock.patch.object(jobs, "collect_tmwa", return_value=[]), \
              mock.patch.object(jobs, "collect_fernley", return_value=[]), \
@@ -416,6 +419,7 @@ class DivisionTests(unittest.TestCase):
         page = ('<li class="list-item" data-job-id="9"><a href="/careers/nv/jobs/9/x">PROFESSIONAL ENGINEER</a>'
                 '<ul class="list-meta"><li>Carson City</li><li>Department: DEPARTMENT OF TRANSPORTATION</li></ul></li>')
         with mock.patch.object(jobs, "AGENCIES", {"nv": "State of Nevada", "carsoncity": "Carson City"}), \
+             mock.patch.object(jobs, "PAGE_DELAY", 0), \
              mock.patch.object(jobs, "fetch", side_effect=lambda u: page if "page=1" in u else ""), \
              mock.patch.object(jobs, "collect_tmwa", return_value=[]), \
              mock.patch.object(jobs, "collect_fernley", return_value=[]), \
