@@ -32,7 +32,11 @@ INCLUDE = re.compile(
 TRADE = re.compile(
     r"\b(laborer|equipment operator|maintenance worker|operator|mechanic|"
     r"technician|welder|carpenter|painter|electrician|plumber|groundskeeper|"
-    r"driver|custodian|aide?|assistant)\b", re.I)
+    r"driver|custodian|aide?|assistant|helper)\b", re.I)
+# Titles the chapter has asked to leave off the board, whatever their department.
+TITLE_EXCLUDE = re.compile(
+    r"auto body|\bpilot\b|commercial vehicle|economist|elevator|right[- ]of[- ]way agent|"
+    r"\bit manager\b|facility supervisor|highway maintenance supervisor", re.I)
 KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage", re.I)
 EXCLUDE = re.compile(
     r"police|investigator|psycholog|health|wildlife|biolog|boiler|apprais|fleet service|agricultur|corrections|correctional|fire\b|firefighter|dispatcher|deputy|sheriff|nurse|librar|recreation|"
@@ -243,6 +247,8 @@ def wanted(j):
     if j.get("manual"):
         return True
     if FAR.search(j["title"] + " " + j.get("location", "")):
+        return False
+    if TITLE_EXCLUDE.search(j["title"]):
         return False
     text = " ".join([j["title"], j["category"], j["department"]])
     if EXCLUDE.search(text):

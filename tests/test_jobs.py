@@ -35,6 +35,19 @@ class FilterTests(unittest.TestCase):
         job("Civil Engineer - Las Vegas", "DEPARTMENT OF TRANSPORTATION"),
         job("HIGHWAY CONSTRUCTION AID", "DEPARTMENT OF TRANSPORTATION"),
         job("Logistics Specialist", "Purchasing"),
+        # Removed at the chapter's request (Dec 2026), with their real departments/categories
+        job("AUTO BODY WORKER - SPARKS", "DEPARTMENT OF TRANSPORTATION", "Transportation / Automotive"),
+        job("CHIEF PILOT - UNCLASSIFIED", "DEPARTMENT OF TRANSPORTATION", "Transportation / Airports"),
+        job("COMMERCIAL VEHICLE SAFETY INSPECTOR", "DPS - HIGHWAY PATROL", "Code Enforcement / Public Safety / Automotive"),
+        job("FACILITY SUPERVISOR 3", "DCNR - PARKS DIVISION", "Facility Management"),
+        job("HIGHWAY MAINTENANCE SUPERVISOR 1 ( FERNLEY )", "DEPARTMENT OF TRANSPORTATION", "Construction Maintenance"),
+        job("IT MANAGER 3", "DEPARTMENT OF TRANSPORTATION", "IT and Computers / Transportation"),
+        job("REGULATORY ECONOMIST - UNCLASSIFIED", "PUBLIC UTILITIES COMMISSION", "Economic Development / Research"),
+        job("RIGHT-OF-WAY AGENT 2", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
+        job("SAFETY ASSOCIATE, ELEVATOR - UNDERFILL", "B&I - INDUSTRIAL RELATIONS DIVISION",
+            "Code Enforcement / Public Safety / Investigative / Safety"),
+        job("SENIOR RIGHT-OF-WAY AGENT", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
+        job("Water Utility Helper", "Distribution"),
     ]
 
     def test_kept(self):
