@@ -403,6 +403,8 @@ def render(jobs, updated):
     back = (f'<a class="back" href="{html.escape(safe_url(SITE_URL))}">&larr; Back to APWA Northern Nevada</a>'
             if SITE_URL else "")
     agencies = "".join(f'<option>{html.escape(n)}</option>' for n in names)
+    strip = "".join(f'<li><button type="button" data-a="{html.escape(n)}" aria-pressed="false">{agency_mark(n)}'
+                    f'<span>{html.escape(n)}</span></button></li>' for n in names)
     n = len(jobs)
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -418,6 +420,18 @@ def render(jobs, updated):
 *{{box-sizing:border-box}}
 body{{font:15px/1.55 "Averia Libre",Inter,Arial,sans-serif;margin:0;color:var(--ink);background:var(--bg)}}
 .wrap{{max-width:1120px;margin:0 auto;padding:24px 20px 40px}}
+.hero{{position:relative;overflow:hidden;background:linear-gradient(180deg,#fff 0%,#f5f6fa 100%);border-bottom:1px solid var(--line)}}
+.peaks{{position:absolute;left:0;bottom:0;width:100%;height:90px;pointer-events:none;opacity:.8}}
+.hero-in{{position:relative;padding-bottom:44px}}
+.from-label{{color:var(--muted);font:700 11px Quicksand,sans-serif;letter-spacing:.14em;text-transform:uppercase;margin:4px 0 10px}}
+.from{{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}}
+.from button{{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.9);border:1px solid var(--line);cursor:pointer;
+  border-radius:999px;padding:4px 12px 4px 5px;font:600 13px Quicksand,sans-serif;color:var(--ink)}}
+.from button:hover{{border-color:#b9c2e6;background:#fff}}
+.from button[aria-pressed=true]{{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy) inset;background:var(--tint)}}
+.from button:focus-visible{{outline:3px solid #8fa3e8;outline-offset:2px}}
+.from .logo{{height:24px;max-width:56px}}.from .badge{{min-width:24px;height:24px;font-size:10px;border-radius:999px}}
+main.wrap{{padding-top:24px}}
 a{{color:var(--navy)}}a:hover{{color:var(--navy-2)}}
 a:focus-visible,input:focus-visible,select:focus-visible{{outline:3px solid #8fa3e8;outline-offset:2px}}
 .back{{display:inline-block;font:600 14px Quicksand,sans-serif;text-decoration:none;margin-bottom:18px}}
@@ -454,7 +468,8 @@ tbody tr:hover{{background:#f8f9fd}}
 #none{{padding:24px 16px;margin:0;color:var(--muted)}}
 .foot{{font-size:13px;color:var(--muted);margin:18px 2px 0}}
 @media(max-width:720px){{
-  .wrap{{padding:16px 12px 32px}}h1{{font-size:26px}}
+  .wrap{{padding:16px 12px 32px}}h1{{font-size:26px}}.hero-in{{padding-bottom:20px}}
+  .from button{{font-size:12px;padding:3px 10px 3px 4px}}.peaks{{height:60px}}.hero-in{{padding-bottom:34px}}
   thead{{display:none}}table,tbody,tr,td{{display:block}}
   tr{{padding:14px 16px;border-bottom:1px solid var(--line)}}tbody tr:last-child{{border-bottom:0}}
   td{{border:0;padding:2px 0}}
@@ -465,10 +480,19 @@ tbody tr:hover{{background:#f8f9fd}}
   td[data-l=Closes] .sub{{display:none}}
   .act{{text-align:left;padding-top:10px}}.count{{margin-left:0}}
 }}
-</style></head><body><main class="wrap">
+</style></head><body>
+<header class="hero"><svg class="peaks" viewBox="0 0 1200 220" preserveAspectRatio="none" aria-hidden="true">
+<path d="M0 210 L140 120 L230 165 L360 60 L470 150 L560 95 L700 180 L820 80 L930 150 L1040 70 L1200 170" fill="none" stroke="#c9d1ee" stroke-width="2"/>
+<path d="M0 220 L180 170 L300 200 L450 140 L600 205 L760 150 L900 200 L1060 130 L1200 190" fill="none" stroke="#dde2f4" stroke-width="2"/>
+<path d="M360 60 L340 78 M360 60 L382 80 M820 80 L800 98 M820 80 L842 100 M1040 70 L1020 88 M1040 70 L1062 90" stroke="#c9d1ee" stroke-width="2"/>
+</svg><div class="wrap hero-in">
 {back}<div class="eyebrow">APWA Northern Nevada</div>
 <h1>Public Works &amp; Engineering Jobs</h1>
 <p class="intro">Engineering, inspection, project management and public works openings from agencies across Northern Nevada, updated every Monday. Each listing links to the agency's official posting, where you apply.</p>
+<div class="from-label">Jobs from</div>
+<ul class="from" aria-label="Agencies included">{strip}</ul>
+</div></header>
+<main class="wrap">
 <div class="card">
 <div class="bar"><input id="q" type="search" placeholder="Search jobs (e.g. engineer, inspector)" aria-label="Search jobs">
 <select id="a" aria-label="Agency"><option value="">All agencies</option>{agencies}</select>
@@ -485,7 +509,10 @@ Also check directly: {check}</p>
 const q=document.getElementById('q'),a=document.getElementById('a'),c=document.getElementById('count'),rows=[...document.querySelectorAll('#t tr')];
 function f(){{let n=0;const s=q.value.toLowerCase();rows.forEach(r=>{{const ok=r.textContent.toLowerCase().includes(s)&&(!a.value||r.children[1].dataset.a===a.value);r.style.display=ok?'':'none';n+=ok}});
 c.textContent=n+' opening'+(n===1?'':'s');document.getElementById('none').style.display=n?'none':''}}
-q.oninput=f;a.onchange=f;
+const pills=[...document.querySelectorAll('.from button')];
+function sync(){{pills.forEach(p=>p.setAttribute('aria-pressed',String(p.dataset.a===a.value)))}}
+pills.forEach(p=>p.onclick=()=>{{a.value=a.value===p.dataset.a?'':p.dataset.a;sync();f();document.querySelector('.card').scrollIntoView({{behavior:'smooth',block:'start'}})}});
+q.oninput=f;a.onchange=()=>{{sync();f()}};
 </script></body></html>"""
 
 

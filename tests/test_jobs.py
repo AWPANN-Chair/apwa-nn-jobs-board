@@ -174,8 +174,11 @@ class SecurityTests(unittest.TestCase):
     def test_text_is_escaped(self):
         page = jobs.render([self.row(title="<script>x()</script>", department='"><img src=x>',
                                      salary="<b>", closes="<i>", posted="<u>", agency="<a>")], "now")
-        for raw in ["<script>x()", '"><img', "<b>", "<i>", "<u>"]:
+        # Full payloads: the page's own markup legitimately contains fragments like '"><img class="logo"'.
+        for raw in ["<script>x()</script>", '"><img src=x>', "<b>", "<i>", "<u>", "<a>"]:
             self.assertNotIn(raw, page)
+        for escaped in ["&lt;script&gt;x()&lt;/script&gt;", "&quot;&gt;&lt;img src=x&gt;", "&lt;b&gt;"]:
+            self.assertIn(escaped, page)
 
     def test_manual_entry_missing_field_is_clear_error(self):
         import json, tempfile
@@ -305,6 +308,16 @@ class DetailFormatTests(unittest.TestCase):
         self.assertIn('<span class="new">New</span>', page)
         self.assertIn('class="soon"', page)
         self.assertIn("$60,448 – $89,325 / yr", page)
+
+
+class HeaderTests(unittest.TestCase):
+    def test_hero_and_agency_strip(self):
+        page = jobs.render([], "now")
+        self.assertIn('<header class="hero">', page)
+        strip = page.split('<ul class="from"', 1)[1].split("</ul>", 1)[0]
+        for name in list(jobs.AGENCIES.values()) + ["TMWA", "City of Fernley"]:
+            self.assertIn(f"<span>{name}</span>", strip)
+        self.assertIn('src="logos/nevada.png"', strip)
 
 
 class RenderTests(unittest.TestCase):
