@@ -37,6 +37,9 @@ class FilterTests(unittest.TestCase):
         job("Stormwater Program Specialist", "Community Services Department"),
         job("Survey Technician II", "Public Works"),
         job("CAD Technician", "Engineering"),
+        # Mining regulation / reclamation (NDEP's BMRR), added Dec 2026
+        job("RECLAMATION SPECIALIST", "DCNR - ENVIRONMENTAL PROTECTION", "Environmental"),
+        job("MINING REGULATION BRANCH SUPERVISOR", "DCNR - ENVIRONMENTAL PROTECTION", "Environmental"),
         # Right-of-way roles are kept at the chapter's request (Dec 2026)
         job("RIGHT-OF-WAY AGENT 2", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
         job("SENIOR RIGHT-OF-WAY AGENT", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
@@ -432,6 +435,33 @@ class DivisionTests(unittest.TestCase):
         self.assertEqual(jobs.LOGOS["NDEP"], "logos/ndep.png")
         self.assertEqual(jobs.LOGOS["State Public Works Division"], "logos/nvpw.png")
         self.assertEqual(jobs.LOGOS["Division of Water Resources"], "logos/ndep.png")
+
+
+class SortTests(unittest.TestCase):
+    def test_posted_days(self):
+        cases = {"Posted today": 0, "Posted yesterday": 1, "Posted 5 days ago": 5, "Posted 1 week ago": 7,
+                 "Posted 3 weeks ago": 21, "Posted more than 30 days ago": 31, "Added by APWA": 0, "": 999}
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(jobs.posted_days(raw), want)
+
+    def test_close_days(self):
+        import datetime
+        today = datetime.date(2026, 12, 9)
+        cases = {"Closes today": 0, "Closes tomorrow": 1, "Closes in 2 days": 2, "Closes in 1 week": 7,
+                 "Closes in 3 weeks": 21, "01/31/2027": 53, "12/31/26": 22, "Continuous": 9999,
+                 "Open until filled": 9999, "See posting": 9999, "": 9999}
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(jobs.close_days(raw, today), want)
+
+    def test_render_has_sort_control_and_keys(self):
+        page = jobs.render([{"id": "1", "agency": "A", "title": "Engineer", "url": "https://x.gov", "salary": "",
+                             "category": "", "department": "", "closes": "Closes in 2 days",
+                             "posted": "Posted 5 days ago"}], "now")
+        self.assertIn('<select id="s" aria-label="Sort">', page)
+        self.assertIn('data-new="5"', page)
+        self.assertIn('data-close="2"', page)
 
 
 class RenderTests(unittest.TestCase):

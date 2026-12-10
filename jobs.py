@@ -390,6 +390,46 @@ def format_posted(raw):
     return short, new
 
 
+def posted_days(raw):
+    """Approximate days since posting, for sorting (smaller = newer)."""
+    t = (raw or "").lower()
+    if not t:
+        return 999
+    if "today" in t or "added by" in t:
+        return 0
+    if "yesterday" in t:
+        return 1
+    m = re.search(r"more than (\d+) days", t)
+    if m:
+        return int(m.group(1)) + 1
+    m = re.search(r"(\d+) (day|week)s? ago", t)
+    if m:
+        return int(m.group(1)) * (7 if m.group(2) == "week" else 1)
+    return 999
+
+
+def close_days(closes, today=None):
+    """Approximate days until a posting closes, for sorting; open-ended postings sort last."""
+    t = (closes or "").strip().lower()
+    if t == "closes today":
+        return 0
+    if t == "closes tomorrow":
+        return 1
+    m = re.match(r"closes in (\d+) (day|week)s?$", t)
+    if m:
+        return int(m.group(1)) * (7 if m.group(2) == "week" else 1)
+    m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{2}|\d{4})$", t)
+    if m:
+        month, day, year = (int(x) for x in m.groups())
+        year += 2000 if year < 100 else 0
+        today = today or datetime.date.today()
+        try:
+            return max(0, (datetime.date(year, month, day) - today).days)
+        except ValueError:
+            return 9999
+    return 9999
+
+
 def closing_soon(closes):
     c = (closes or "").lower()
     m = re.match(r"closes in (\d+) days?$", c)
@@ -434,7 +474,7 @@ def render(jobs, updated):
         return format_posted(j["posted"])[1]
 
     rows = "\n".join(
-        f'<tr><td data-l="Position"><a class="title" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
+        f'<tr data-new="{posted_days(j["posted"])}" data-close="{close_days(j["closes"])}"><td data-l="Position"><a class="title" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
         f'{html.escape(tidy(j["title"]))}</a>{"<span class=\"new\">New</span>" if is_new(j) else ""}'
         f'<div class="sub">{sub(j)}</div></td>'
         f'<td data-l="Agency" data-a="{html.escape(j["agency"])}"><div class="ag">{agency_mark(j["agency"], j.get("department", ""))}'
@@ -544,6 +584,7 @@ tbody tr:hover{{background:#f8f9fd}}
 <div class="card">
 <div class="bar"><input id="q" type="search" placeholder="Search jobs (e.g. engineer, inspector)" aria-label="Search jobs">
 <select id="a" aria-label="Agency"><option value="">All agencies</option>{agencies}</select>
+<select id="s" aria-label="Sort"><option value="new">Newest first</option><option value="close">Closing soonest</option><option value="agency">By agency</option></select>
 <span class="count" id="count" aria-live="polite">{n} opening{"" if n == 1 else "s"}</span></div>
 <table><thead><tr><th>Position</th><th>Agency</th><th>Salary</th><th>Closes</th><th><span class="sr">Apply</span></th></tr></thead>
 <tbody id="t">{rows}</tbody></table>
@@ -560,6 +601,10 @@ c.textContent=n+' opening'+(n===1?'':'s');document.getElementById('none').style.
 const pills=[...document.querySelectorAll('.from button')];
 function sync(){{pills.forEach(p=>p.setAttribute('aria-pressed',String(p.dataset.a===a.value)))}}
 pills.forEach(p=>p.onclick=()=>{{a.value=a.value===p.dataset.a?'':p.dataset.a;sync();f();document.querySelector('.card').scrollIntoView({{behavior:'smooth',block:'start'}})}});
+const tb=document.getElementById('t'),so=document.getElementById('s');rows.forEach((r,i)=>r.dataset.i=i);
+function order(){{const k=so.value,n=x=>+x;const key=r=>k==='new'?n(r.dataset.new):k==='close'?n(r.dataset.close):n(r.dataset.i);
+[...rows].sort((x,y)=>key(x)-key(y)||n(x.dataset.i)-n(y.dataset.i)).forEach(r=>tb.appendChild(r))}}
+so.onchange=order;order();
 q.oninput=f;a.onchange=()=>{{sync();f()}};
 </script></body></html>"""
 
