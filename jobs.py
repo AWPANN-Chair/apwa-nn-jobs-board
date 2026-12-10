@@ -308,6 +308,21 @@ def tidy(text):
     return re.sub(r"[A-Z][A-Z.&']*", word, text)
 
 
+def initials(name):
+    """Short badge text for agencies without a logo: an acronym in the name, else word initials."""
+    words = [w for w in re.split(r"[\s-]+", name) if w]
+    acr = next((w for w in words if len(w) >= 2 and w.isupper()), None)
+    if acr:
+        return acr[:4]
+    return "".join(w[0].upper() for w in words if w.lower() not in SMALL)[:3]
+
+
+def agency_mark(name):
+    if name in LOGOS:
+        return f'<img class="logo" src="{html.escape(LOGOS[name])}" alt="" loading="lazy">'
+    return f'<span class="badge" aria-hidden="true">{html.escape(initials(name))}</span>'
+
+
 def render(jobs, updated):
     def sub(j):
         bits = [tidy(j.get("department", "")), j.get("location", "")]
@@ -316,7 +331,8 @@ def render(jobs, updated):
     rows = "\n".join(
         f'<tr><td data-l="Position"><a class="title" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
         f'{html.escape(tidy(j["title"]))}</a><div class="sub">{sub(j)}</div></td>'
-        f'<td data-l="Agency" data-a="{html.escape(j["agency"])}">{html.escape(j["agency"])}</td>'
+        f'<td data-l="Agency" data-a="{html.escape(j["agency"])}"><div class="ag">{agency_mark(j["agency"])}'
+        f'<span>{html.escape(j["agency"])}</span></div></td>'
         f'<td data-l="Salary">{html.escape(j["salary"]) or "&ndash;"}</td>'
         f'<td data-l="Closes">{html.escape(j["closes"])}<div class="sub">{html.escape(j["posted"])}</div></td>'
         f'<td class="act"><a class="apply" href="{html.escape(safe_url(j["url"]))}" target="_blank" rel="noopener">'
@@ -364,6 +380,10 @@ tbody tr:hover{{background:#f8f9fd}}
 .title:hover{{color:var(--navy);text-decoration:underline}}
 .sub{{font-size:13px;color:var(--muted);margin-top:2px}}
 .act{{text-align:right}}
+.ag{{display:flex;align-items:center;gap:10px;line-height:1.3}}
+.logo{{height:30px;width:auto;max-width:68px;object-fit:contain;flex:none}}
+.badge{{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 6px;
+  border-radius:8px;background:var(--tint);color:var(--navy);font:700 11px Quicksand,sans-serif;letter-spacing:.04em}}
 .apply{{display:inline-block;white-space:nowrap;font:700 14px Quicksand,sans-serif;text-decoration:none;
   color:#fff;background:var(--navy);padding:8px 14px;border-radius:999px}}
 .apply:hover{{background:var(--navy-2);color:#fff}}
@@ -376,7 +396,8 @@ tbody tr:hover{{background:#f8f9fd}}
   tr{{padding:14px 16px;border-bottom:1px solid var(--line)}}tbody tr:last-child{{border-bottom:0}}
   td{{border:0;padding:2px 0}}
   td[data-l=Agency],td[data-l=Salary],td[data-l=Closes]{{font-size:14px}}
-  td[data-l=Agency]::before,td[data-l=Salary]::before,td[data-l=Closes]::before{{content:attr(data-l) ": ";color:var(--muted)}}
+  td[data-l=Salary]::before,td[data-l=Closes]::before{{content:attr(data-l) ": ";color:var(--muted)}}
+  td[data-l=Agency]{{margin:6px 0 4px}}
   td[data-l=Closes] .sub{{display:none}}
   .act{{text-align:left;padding-top:10px}}.count{{margin-left:0}}
 }}

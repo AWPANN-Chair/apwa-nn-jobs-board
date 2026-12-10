@@ -239,6 +239,22 @@ class LogoTests(unittest.TestCase):
                 self.assertLess(os.path.getsize(path), 40 * 1024)
 
 
+class AgencyCellTests(unittest.TestCase):
+    def page(self, agency):
+        return jobs.render([{"id": "1", "agency": agency, "title": "Engineer", "url": "https://x.gov",
+                             "salary": "", "category": "", "department": "", "closes": "", "posted": ""}], "now")
+
+    def test_logo_for_known_agency(self):
+        self.assertIn('<img class="logo" src="logos/reno.png" alt=""', self.page("City of Reno"))
+
+    def test_initials_badge_otherwise(self):
+        cases = {"TMWA": "TMWA", "Carson City": "CC", "City of Fernley": "CF", "RTC Washoe": "RTC"}
+        for agency, want in cases.items():
+            with self.subTest(agency=agency):
+                self.assertEqual(jobs.initials(agency), want)
+                self.assertIn(f'<span class="badge" aria-hidden="true">{want}</span>', self.page(agency))
+
+
 class RenderTests(unittest.TestCase):
     def test_renders_rows_and_count(self):
         rows = [{"id": "1", "agency": "Carson City", "title": "Plans Examiner",
