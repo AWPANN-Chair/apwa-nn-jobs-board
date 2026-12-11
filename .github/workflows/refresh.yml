@@ -30,10 +30,11 @@ jobs:
           n=$(head -1 run.log | awk '{print $1}')
           if [ "$n" -eq 0 ]; then echo "No postings fetched from any source; keeping last page" | tee -a err.log; exit 1; fi
           cp jobs.html docs/index.html
+          cp jobs.json docs/jobs.json   # read by the branch newsletter (northern-cards build/newsletter.gs)
       - name: Commit page
         run: |
           git config user.name "jobs-bot"; git config user.email "jobs-bot@users.noreply.github.com"
-          git add docs/index.html state/trigid.json
+          git add docs/index.html docs/jobs.json state/trigid.json
           git diff --cached --quiet || git commit -m "Refresh jobs board" && git push
       - name: Alert on TRI-GID change
         run: |
