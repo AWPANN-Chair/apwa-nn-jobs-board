@@ -45,6 +45,13 @@ class FilterTests(unittest.TestCase):
         job("SENIOR RIGHT-OF-WAY AGENT", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
         job("SUPERVISOR, RIGHT-OF-WAY", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
         job("SUPERVISOR, RIGHT-OF-WAY SURVEY SERVICES", "DEPARTMENT OF TRANSPORTATION", "Transportation"),
+        # Deputy / Assistant leadership, planners and GIS were wrongly dropped (review, Dec 2026)
+        job("Deputy Public Works Director", "Public Works"),
+        job("Deputy City Engineer", "Public Works"),
+        job("Assistant Public Works Director", "Public Works"),
+        job("Assistant Planner", "Community Development"),
+        job("GIS Technician", "Information Technology"),
+        job("Drafting Specialist (CAD)", "Information Technology"),
     ]
     DROP = [
         job("Sewer Technician 1", "Public Works"),
@@ -70,6 +77,8 @@ class FilterTests(unittest.TestCase):
         job("Maintenance Worker II", "Public Works"),
         job("Equipment Operator I", "Public Works"),
         job("Utility Worker", "Public Works"),
+        job("Deputy Sheriff", "Sheriff's Office"),
+        job("Senior Engineer", "Engineering") | {"closes": "12/01/2020"},   # closing date already passed
     ]
 
     def test_kept(self):
@@ -257,6 +266,32 @@ class SecurityTests(unittest.TestCase):
                 os.chdir(cwd)
         self.assertIn("url", str(ctx.exception))
 
+    def manual(self, entries):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "manual.json"), "w", encoding="utf8") as f:
+                json.dump(entries, f)
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                return jobs.collect_manual()
+            finally:
+                os.chdir(cwd)
+
+    def test_manual_nulls_location_and_expires(self):
+        import datetime
+        base = {"agency": "RTC Washoe", "title": "Engineer", "url": "https://rtcwashoe.com/j"}
+        with mock.patch.object(jobs, "pacific_today", return_value=datetime.date(2026, 12, 9)):
+            out = self.manual([{**base, "closes": None, "salary": None, "location": "Reno"},
+                               {**base, "url": "https://x.gov/old", "expires": "2026-12-08"},
+                               {**base, "url": "https://x.gov/today", "expires": "2026-12-09"}])
+            self.assertEqual([j["url"] for j in out], ["https://rtcwashoe.com/j", "https://x.gov/today"])
+            self.assertEqual((out[0]["closes"], out[0]["salary"], out[0]["location"]), ("See posting", "", "Reno"))
+            self.assertIn("Engineer", jobs.render(out, "now"))
+            with self.assertRaises(ValueError) as ctx:
+                self.manual([{**base, "expires": "12/31/2026"}])
+        self.assertIn("YYYY-MM-DD", str(ctx.exception))
+
 
 class TimeTests(unittest.TestCase):
     def utc(self, *a):
@@ -273,6 +308,12 @@ class TimeTests(unittest.TestCase):
         self.assertEqual(jobs.pacific_stamp(self.utc(2026, 3, 8, 10, 0)), "Mar 08, 2026 03:00 AM PT")
         self.assertEqual(jobs.pacific_stamp(self.utc(2026, 11, 1, 8, 59)), "Nov 01, 2026 01:59 AM PT")
         self.assertEqual(jobs.pacific_stamp(self.utc(2026, 11, 1, 9, 0)), "Nov 01, 2026 01:00 AM PT")
+
+    def test_pacific_today(self):
+        import datetime
+        # 6pm PST on Dec 8 is already Dec 9 in UTC
+        self.assertEqual(jobs.pacific_today(self.utc(2026, 12, 9, 2, 0)), datetime.date(2026, 12, 8))
+        self.assertEqual(jobs.pacific_today(self.utc(2026, 12, 9, 17, 0)), datetime.date(2026, 12, 9))
 
 
 class TidyTests(unittest.TestCase):
@@ -347,6 +388,8 @@ class DetailFormatTests(unittest.TestCase):
             "$26.71 Full-Time": ("$26.71", "Full-Time"),
             "": ("", ""),
             "Depends on experience": ("Depends on experience", ""),
+            "$110,000 Annual": ("$110,000 / yr", ""),
+            "Pay: $, see posting": ("Pay: $, see posting", ""),
         }
         for raw, want in cases.items():
             with self.subTest(raw=raw):
@@ -362,10 +405,12 @@ class DetailFormatTests(unittest.TestCase):
                 self.assertEqual(jobs.format_posted(raw), want)
 
     def test_closing_soon(self):
-        for c in ["Closes in 1 day", "Closes in 2 days", "Closes in 1 week", "Closes today"]:
-            self.assertTrue(jobs.closing_soon(c), c)
-        for c in ["Closes in 3 weeks", "Continuous", "Open until filled", "01/31/2027", ""]:
-            self.assertFalse(jobs.closing_soon(c), c)
+        import datetime
+        today = datetime.date(2026, 12, 9)
+        for c in ["Closes in 1 day", "Closes in 2 days", "Closes in 1 week", "Closes today", "12/12/2026", "12/16/2026"]:
+            self.assertTrue(jobs.closing_soon(c, today), c)
+        for c in ["Closes in 3 weeks", "Continuous", "Open until filled", "01/31/2027", "12/17/2026", ""]:
+            self.assertFalse(jobs.closing_soon(c, today), c)
 
     def test_render_shows_new_and_soon(self):
         page = jobs.render([{"id": "1", "agency": "A", "title": "Engineer", "url": "https://x.gov",
@@ -449,7 +494,7 @@ class SortTests(unittest.TestCase):
         import datetime
         today = datetime.date(2026, 12, 9)
         cases = {"Closes today": 0, "Closes tomorrow": 1, "Closes in 2 days": 2, "Closes in 1 week": 7,
-                 "Closes in 3 weeks": 21, "01/31/2027": 53, "12/31/26": 22, "Continuous": 9999,
+                 "Closes in 3 weeks": 21, "01/31/2027": 53, "12/31/26": 22, "12/01/2026": -8, "Continuous": 9999,
                  "Open until filled": 9999, "See posting": 9999, "": 9999}
         for raw, want in cases.items():
             with self.subTest(raw=raw):

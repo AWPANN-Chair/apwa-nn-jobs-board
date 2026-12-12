@@ -7,9 +7,10 @@ to embed in the APWA Square Online site.
 - **Automated:** City of Reno, City of Sparks, Washoe County, Storey County, Carson City
   (NEOGOV), State of Nevada incl. NDOT / State Public Works / NDEP (NEOGOV), TMWA, City of Fernley.
 - **Manual (`manual.json`):** RTC Washoe, TRFMA, TRI-GID, City of Fallon. Add an entry with
-  agency, title, url, optional closes and expires (YYYY-MM-DD).
+  agency, title, url, optional closes, location and expires (YYYY-MM-DD).
 - **Run:** `python jobs.py` (Python 3.9+, standard library only). The GitHub Action runs it Mondays at 9am Pacific and
-  publishes however many postings match; it only keeps the old page if nothing at all could be fetched.
+  publishes however many postings match. If any source fails to load (or nothing at all is fetched), it keeps the
+  last page and opens an issue; re-running the workflow from the Actions tab usually fixes a timeout.
 - **Tuning:** the keyword filters (INCLUDE / EXCLUDE / TRADE / LEAD / DOMAIN) are at the top of `jobs.py`;
   FAR lists towns outside Northern Nevada (checked against the title and the posting's location).
 - **Tests:** `python -m unittest discover -s tests -v` (offline, standard library). The Action runs them first and

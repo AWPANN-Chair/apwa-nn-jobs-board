@@ -27,7 +27,7 @@ INCLUDE = re.compile(
     r"construction manage|project manage|capital project|traffic|transportation|"
     r"stormwater|storm water|wastewater|water treatment|treatment plant|plant operator|solid waste|recycling|landfill|water (utility|resource|quality|system)|"
     r"utilit(y|ies)|street|road|fleet|facilit|maintenance (superintendent|supervisor|manager)|"
-    r"\bgis\b|cad |drafter|planner|plans examiner|code enforcement|environmental|"
+    r"\bgis\b|\bcad\b|drafter|planner|plans examiner|code enforcement|environmental|"
     r"right[- ]of[- ]way|asset manage|cip\b|program manager|superintendent", re.I)
 # Construction-trade / field-labor titles to drop unless inspection/CM
 TRADE = re.compile(
@@ -38,9 +38,10 @@ TRADE = re.compile(
 TITLE_EXCLUDE = re.compile(
     r"auto body|\bpilot\b|commercial vehicle|economist|elevator|"
     r"\bit manager\b|facility supervisor|highway maintenance supervisor", re.I)
-KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage|treatment|plant operator|\bcad\b|drafter", re.I)
+KEEP_ANYWAY = re.compile(r"inspect|construction manage|engineer|survey|project manage|treatment|plant operator|\bcad\b|drafter|"
+                         r"planner|\bgis\b", re.I)
 EXCLUDE = re.compile(
-    r"police|investigator|psycholog|health|wildlife|biolog|boiler|apprais|fleet service|agricultur|corrections|correctional|fire\b|firefighter|dispatcher|deputy|sheriff|nurse|librar|recreation|"
+    r"police|investigator|psycholog|health|wildlife|biolog|boiler|apprais|fleet service|agricultur|corrections|correctional|fire\b|firefighter|dispatcher|sheriff|nurse|librar|recreation|"
     r"attorney|clerk|judge|court|social work|juvenile|detention|paramedic|"
     r"voluntary demotion|eligib(le|ility) list|interest list", re.I)
 
@@ -205,15 +206,25 @@ def collect_manual():
             data = json.load(f)
     except FileNotFoundError:
         return []
-    today = datetime.date.today().isoformat()
+    today = pacific_today()
+    live = []
     for i, d in enumerate(data, 1):
-        missing = [k for k in ("agency", "title", "url") if not str(d.get(k, "")).strip()]
+        missing = [k for k in ("agency", "title", "url") if not str(d.get(k) or "").strip()]
         if missing:
             raise ValueError(f"manual.json entry {i} is missing: {', '.join(missing)}")
+        if d.get("expires"):
+            try:
+                expires = datetime.date.fromisoformat(str(d["expires"]).strip())
+            except ValueError:
+                raise ValueError(f"manual.json entry {i}: expires must be YYYY-MM-DD, got {d['expires']!r}") from None
+            if expires < today:
+                continue
+        live.append(d)
     return [{"id": d["url"], "agency": d["agency"], "title": d["title"], "url": d["url"],
-             "salary": d.get("salary", ""), "category": "", "department": d.get("department", ""),
-             "closes": d.get("closes", "See posting"), "posted": "Added by APWA", "manual": True}
-            for d in data if not d.get("expires") or d["expires"] >= today]
+             "salary": d.get("salary") or "", "category": "", "department": d.get("department") or "",
+             "location": d.get("location") or "",
+             "closes": d.get("closes") or "See posting", "posted": "Added by APWA", "manual": True}
+            for d in live]
 
 
 def monitor_trigid():
@@ -262,7 +273,7 @@ def monitor_trigid():
                   "Page: https://www.tri-gid.org/employment"]
         with open("trigid_alert.md", "w", encoding="utf8") as f:
             f.write("\n".join(lines))
-        print("TRI-GID changed - alert written")
+        print("TRI-GID changed - alert written", file=sys.stderr)   # stdout's first line must stay the posting count
 
 
 CHECK_DIRECTLY = {
@@ -274,6 +285,8 @@ CHECK_DIRECTLY = {
 
 
 def wanted(j):
+    if close_days(j.get("closes")) < 0:   # closing date already passed
+        return False
     if j.get("manual"):
         return True
     if FAR.search(j["title"] + " " + j.get("location", "")):
@@ -286,15 +299,16 @@ def wanted(j):
     leadership = LEAD.search(j["title"]) and DOMAIN.search(text)
     if not (INCLUDE.search(text) or leadership):
         return False
-    if leadership and not TRADE.search(j["title"]):
+    # "Assistant Director" / "Assistant Manager" are leadership, not trade titles
+    if leadership and not TRADE.search(re.sub(r"\bassistant\b", "", j["title"], flags=re.I)):
         return True
     if TRADE.search(j["title"]) and not KEEP_ANYWAY.search(j["title"]):
         return False
     return True
 
 
-def pacific_stamp(now=None):
-    """Format a time in US Pacific time (the Action runs in UTC; no tz database needed)."""
+def pacific_now(now=None):
+    """The current time shifted to US Pacific time (the Action runs in UTC; no tz database needed)."""
     D = datetime
     now = now or D.datetime.now(D.timezone.utc)
     y = now.year
@@ -302,7 +316,17 @@ def pacific_stamp(now=None):
     dst_start = mar1 + D.timedelta(days=(6 - mar1.weekday()) % 7 + 7, hours=10)  # 2nd Sun Mar, 2am PST
     dst_end = nov1 + D.timedelta(days=(6 - nov1.weekday()) % 7, hours=9)        # 1st Sun Nov, 2am PDT
     offset = -7 if dst_start <= now < dst_end else -8
-    return (now + D.timedelta(hours=offset)).strftime("%b %d, %Y %I:%M %p") + " PT"
+    return now + D.timedelta(hours=offset)
+
+
+def pacific_stamp(now=None):
+    """Format a time in US Pacific time."""
+    return pacific_now(now).strftime("%b %d, %Y %I:%M %p") + " PT"
+
+
+def pacific_today(now=None):
+    """Today's date in US Pacific time (UTC is a day ahead on late-afternoon manual runs)."""
+    return pacific_now(now).date()
 
 
 def safe_url(url):
@@ -359,22 +383,22 @@ def tidy(text):
     return re.sub(r"[A-Z][A-Z.&']*", word, text)
 
 
-UNITS = {"annually": "/ yr", "yearly": "/ yr", "hourly": "/ hr", "monthly": "/ mo", "biweekly": "/ 2 wks"}
+UNITS = {"annually": "/ yr", "annual": "/ yr", "yearly": "/ yr", "hourly": "/ hr", "monthly": "/ mo", "biweekly": "/ 2 wks"}
 
 
 def format_salary(raw):
     """'Full-Time – $60,447.60 – $89,324.64 Annually' -> ('$60,448 – $89,325 / yr', 'Full-Time')."""
-    amounts = re.findall(r"\$\s?([\d,]+(?:\.\d+)?)", raw or "")
+    amounts = re.findall(r"\$\s?(\d[\d,]*(?:\.\d+)?)", raw or "")
     if not amounts:
         return (raw or "").strip(), ""
-    unit_word = re.search(r"\b(annually|yearly|hourly|monthly|biweekly)\b", raw, re.I)
+    unit_word = re.search(r"\b(annually|annual|yearly|hourly|monthly|biweekly)\b", raw, re.I)
     unit = UNITS[unit_word.group(1).lower()] if unit_word else ""
 
     def money(a):
         v = float(a.replace(",", ""))
         return f"${v:,.2f}" if unit in ("/ hr", "") and v < 1000 else f"${int(v + 0.5):,}"
     pay = " – ".join(money(a) for a in amounts[:2]) + (f" {unit}" if unit else "")
-    kind = re.sub(r"\$\s?[\d,]+(?:\.\d+)?|\b(annually|yearly|hourly|monthly|biweekly)\b", "", raw, flags=re.I)
+    kind = re.sub(r"\$\s?\d[\d,]*(?:\.\d+)?|\b(annually|annual|yearly|hourly|monthly|biweekly)\b", "", raw, flags=re.I)
     kind = re.sub(r"\s*[–-]\s*(?=[–-]|$)|^\s*[–-]\s*", "", kind)
     kind = re.sub(r"\s+", " ", kind).strip(" –-")
     return pay, tidy(kind)
@@ -409,7 +433,8 @@ def posted_days(raw):
 
 
 def close_days(closes, today=None):
-    """Approximate days until a posting closes, for sorting; open-ended postings sort last."""
+    """Approximate days until a posting closes, for sorting; open-ended postings sort last.
+    Negative when a calendar closing date has already passed."""
     t = (closes or "").strip().lower()
     if t == "closes today":
         return 0
@@ -422,18 +447,16 @@ def close_days(closes, today=None):
     if m:
         month, day, year = (int(x) for x in m.groups())
         year += 2000 if year < 100 else 0
-        today = today or datetime.date.today()
+        today = today or pacific_today()
         try:
-            return max(0, (datetime.date(year, month, day) - today).days)
+            return (datetime.date(year, month, day) - today).days
         except ValueError:
             return 9999
     return 9999
 
 
-def closing_soon(closes):
-    c = (closes or "").lower()
-    m = re.match(r"closes in (\d+) days?$", c)
-    return c in ("closes today", "closes tomorrow", "closes in 1 week") or bool(m and int(m.group(1)) <= 7)
+def closing_soon(closes, today=None):
+    return close_days(closes, today) <= 7
 
 
 def initials(name):
